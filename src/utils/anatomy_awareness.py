@@ -14,37 +14,14 @@ HU_THRESHOLDS = {
     'bone_cortical': (200, 3000)
 }
 
-# Alternative single-threshold values for binary segmentation
-HU_BINARY_THRESHOLDS = {
-    'air': -950,
-    'lung_tissue': -500,
-    'breast_tissue': 0,
-    'water_liquid': 0,
-    'brain_gray_matter': 37,
-    'brain_white_matter': 27,
-    'soft_tissue': 45,
-    'blood_whole': 50,
-    'muscle_skeletal': 55,
-    'bone_cortical': 200
-}
-
-def get_tissue_mask(volume, tissue_type, method='range'):
+def get_tissue_mask(volume, tissue_type):
     """ Create a binary mask for specific tissue type based on HU values. """
 
     if tissue_type not in HU_THRESHOLDS:
         raise ValueError(f"Unknown tissue type: {tissue_type}")
     
-    if method == 'range':
-        min_hu, max_hu = HU_THRESHOLDS[tissue_type]
-        mask = (volume >= min_hu) & (volume <= max_hu)
-    elif method == 'binary':
-        threshold = HU_BINARY_THRESHOLDS[tissue_type]
-        if tissue_type in ['air', 'lung_tissue']:
-            mask = volume <= threshold  # Below threshold for low-density tissues
-        else:
-            mask = volume >= threshold  # Above threshold for dense tissues
-    else:
-        raise ValueError("Method must be 'range' or 'binary'")
+    min_hu, max_hu = HU_THRESHOLDS[tissue_type]
+    mask = (volume >= min_hu) & (volume <= max_hu)
     
     return mask.astype(bool)
 
@@ -57,7 +34,7 @@ def get_anatomy_importance_map(volume, tissues_of_interest=['bone_cortical', 'lu
     
     # Add importance based on tissue interfaces
     for tissue in tissues_of_interest:
-        mask = get_tissue_mask(volume, tissue, method='range')
+        mask = get_tissue_mask(volume, tissue)
         importance_map += mask.astype(np.float32)
     
     # Enhance edges between different tissue types
