@@ -38,7 +38,7 @@ class BasicTrainer(Trainer):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
         fdk_recon = data.get("fdk_recon", None)
-        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, method='nearest', **self.conf["render"])
+        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, method='nearest', attn_importance_map=attn_importance_map, **self.conf["render"])
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
@@ -63,7 +63,7 @@ class BasicTrainer(Trainer):
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine, 
-                                fdk_recon=fdk_recon, method='nearest', **self.conf["render"])["acc"])
+                                fdk_recon=fdk_recon, method='nearest', attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
