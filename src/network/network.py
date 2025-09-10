@@ -9,8 +9,8 @@ class DensityNetwork(nn.Module):
         self.hidden_dim = hidden_dim
         self.skips = skips
         self.encoder = encoder
-        self.rho_encoder = nn.Linear(1, 8) # bsaed on paper a lightweight linear transformation
-        self.in_dim = encoder.output_dim
+        self.rho_encoder = nn.Linear(1, 8)
+        self.in_dim = encoder.output_dim + 8  
         self.bound = bound
         
         # Linear layers
@@ -28,12 +28,16 @@ class DensityNetwork(nn.Module):
         else:
             raise NotImplementedError("Unknown last activation")
 
-    def forward(self, x, rho):
+    def forward(self, x, rho=None):
         
         x = self.encoder(x, self.bound)
-        rho = self.encoder(r, self.bound)
-        
-        x = torch.cat([x, rho], dim=-1)
+
+        if rho is not None:
+            rho = self.rho_encoder(rho)
+            x = torch.cat([x, rho], dim=-1)
+        else:
+            zeros = torch.zeros(x.shape[0], 8, device=x.device) # Adding just zeros...could be improved
+            x = torch.cat([x, zeros], dim=-1)
 
         input_pts = x[..., :self.in_dim]
 

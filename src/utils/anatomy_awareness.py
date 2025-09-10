@@ -82,18 +82,3 @@ def get_anatomy_importance_map(volume, tissues_of_interest=['bone_cortical', 'lu
                     (importance_map.max() - importance_map.min() + 1e-8)
     
     return importance_map
-
-
-def print_hu_reference():
-    """Print a reference table of HU values for different tissues."""
-    print("Hounsfield Unit (HU) Reference Table")
-    print("=" * 40)
-    print(f"{'Tissue Type':<20} {'Range':<15}")
-    print("-" * 40)
-    for tissue in HU_THRESHOLDS:
-        min_hu, max_hu = HU_THRESHOLDS[tissue]
-        print(f"{tissue.replace('_', ' ').title():<20} {min_hu:>4} to {max_hu:<4}")
-
-
-if __name__ == "__main__":
-    print_hu_reference()

@@ -23,6 +23,7 @@ render:
   perturb: True
   raw_noise_std: 0.
   netchunk: 409600
+  #method: 'nearest'
 train:
   epoch: 3000
   n_batch: 1

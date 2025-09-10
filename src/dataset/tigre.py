@@ -126,6 +126,7 @@ class TIGREDataset(Dataset):
                 self.get_voxels(self.geo), dtype=torch.float32, device=device
             )
 
+        self.fdk_recon = None
         if fdk_path:
             with open(fdk_path, "rb") as f:
                 fdk_data = pickle.load(f)['fdk_recon']
