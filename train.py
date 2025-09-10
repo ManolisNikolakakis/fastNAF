@@ -37,7 +37,8 @@ class BasicTrainer(Trainer):
     def compute_loss(self, data, global_step, idx_epoch):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
-        ret = render(rays, self.net, self.net_fine, **self.conf["render"])
+        fdk_recon = data.get("fdk_recon", None)
+        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, method='nearest', **self.conf["render"])
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
@@ -57,15 +58,18 @@ class BasicTrainer(Trainer):
         select_ind = np.random.choice(len(self.eval_dset))
         projs = self.eval_dset.projs[select_ind]
         rays = self.eval_dset.rays[select_ind].reshape(-1, 8)
+        fdk_recon = self.eval_dset.fdk_recon
         H, W = projs.shape
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
-            projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine, **self.conf["render"])["acc"])
+            projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine, 
+                                fdk_recon=fdk_recon, method='nearest', **self.conf["render"])["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
         image = self.eval_dset.image
-        image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, self.netchunk)
+        image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
+                            self.netchunk, fdk_recon, 'nearest')
         image_pred = image_pred.squeeze()
         loss = {
             "proj_mse": get_mse(projs_pred, projs),

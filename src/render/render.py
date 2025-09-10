@@ -1,8 +1,9 @@
 import torch
 import torch.nn as nn
+from src.utils.attn_init import get_attenuation_value
 
 
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std):
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, fdk_recon=None, method='nearest'):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
@@ -24,7 +25,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     bound = net.bound - 1e-6
     pts = pts.clamp(-bound, bound)
 
-    raw = run_network(pts, net, netchunk)
+    raw = run_network(pts, net, netchunk, fdk_recon, method)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     if net_fine is not None and n_fine > 0:
@@ -39,7 +40,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
         z_vals, _ = torch.sort(torch.cat([z_vals, z_samples], -1), -1)
         pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
         pts = pts.clamp(-bound, bound)
-        raw = run_network(pts, net_fine, netchunk)
+        raw = run_network(pts, net_fine, netchunk, fdk_recon, method)
         acc, _ = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     ret = {"acc": acc, "pts":pts}
@@ -55,14 +56,19 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk):
-    """
-    Prepares inputs and applies network "fn".
-    """
+def run_network(inputs, fn, netchunk, fdk_recon=None, method='nearest'):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
-    out_flat = torch.cat([fn(uvt_flat[i:i + netchunk]) for i in range(0, uvt_flat.shape[0], netchunk)], 0)
-    out = out_flat.reshape(list(inputs.shape[:-1]) + [out_flat.shape[-1]])
-    return out 
+
+    if fdk_recon is not None:
+        coords = (uvt_flat + fn.bound) / (2 * fn.bound) # clamp from [-bound, bound] to [0,1]
+        rho_values = get_attenuation_value(coords, fdk_recon, method)
+        out_flat = torch.cat([fn(uvt_flat[i:i + netchunk], rho_values[i:i + netchunk]) 
+                             for i in range(0, uvt_flat.shape[0], netchunk)], 0)
+    else:
+        out_flat = torch.cat([fn(uvt_flat[i:i + netchunk]) 
+                             for i in range(0, uvt_flat.shape[0], netchunk)], 0)
+
+    return out_flat.reshape(list(inputs.shape[:-1]) + [out_flat.shape[-1]])
 
 
 def raw2outputs(raw, z_vals, rays_d, raw_noise_std=0.):

@@ -1,0 +1,11 @@
+# Pickle files
+*.pkl
+*.pickle
+*.p
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
