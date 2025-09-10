@@ -34,3 +34,4 @@ train:
 log:
   i_eval: 250  # Epoch for evaluation
   i_save: 500  # Epoch for saving
+fdk_path: None

@@ -57,7 +57,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda"):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None):
         super().__init__()
 
         with open(path, "rb") as handle:
@@ -126,6 +126,12 @@ class TIGREDataset(Dataset):
                 self.get_voxels(self.geo), dtype=torch.float32, device=device
             )
 
+        if fdk_path:
+            with open(fdk_path, "rb") as f:
+                fdk_data = pickle.load(f)['fdk_recon']
+            fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min()) # Normalization
+            self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
+
     def __len__(self):
         return self.n_samples
 
@@ -143,6 +149,9 @@ class TIGREDataset(Dataset):
                 "projs": projs,
                 "rays": rays,
             }
+            if self.fdk_recon is not None:
+                out["fdk_recon"] = self.fdk_recon
+
         elif self.type == "val":
             rays = self.rays[index]
             projs = self.projs[index]
@@ -150,6 +159,9 @@ class TIGREDataset(Dataset):
                 "projs": projs,
                 "rays": rays,
             }
+            if self.fdk_recon is not None:
+                out["fdk_recon"] = self.fdk_recon
+
         return out
 
     def get_voxels(self, geo: ConeGeometry):
