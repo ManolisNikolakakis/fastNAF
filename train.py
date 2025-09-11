@@ -11,6 +11,13 @@ from src.trainer import Trainer
 from src.loss import calc_mse_loss
 from src.utils import get_psnr, get_mse, get_psnr_3d, get_ssim_3d, cast_to_image
 
+# Reproducibility
+seed = 42
+torch.manual_seed(seed)
+torch.cuda.manual_seed_all(seed)
+np.random.seed(seed)
+torch.backends.cudnn.deterministic = True
+
 
 def config_parser():
     parser = argparse.ArgumentParser()
@@ -38,7 +45,8 @@ class BasicTrainer(Trainer):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
         fdk_recon = data.get("fdk_recon", None)
-        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, method='nearest', attn_importance_map=attn_importance_map, **self.conf["render"])
+        attn_importance_map = data.get("fdk_recon", None)
+        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
@@ -59,11 +67,12 @@ class BasicTrainer(Trainer):
         projs = self.eval_dset.projs[select_ind]
         rays = self.eval_dset.rays[select_ind].reshape(-1, 8)
         fdk_recon = self.eval_dset.fdk_recon
+        attn_importance_map = self.eval_dset.attn_importance_map
         H, W = projs.shape
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine, 
-                                fdk_recon=fdk_recon, method='nearest', attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
+                                fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density

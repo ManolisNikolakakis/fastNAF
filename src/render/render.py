@@ -3,11 +3,11 @@ import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
 
 
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, fdk_recon=None, method='nearest', attn_importance_map=None):
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, fdk_recon=None, attn_importance_map=None):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
-    if attn_importance_map is not None: # anatomy-aware point sampling
+    if use_anatomy_sampling: # anatomy-aware point sampling
         z_vals = importance_based_sampling(rays_o, rays_d, near, far, n_samples, attn_importance_map)
     else:
         t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device) # uniform sampling
@@ -59,7 +59,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, fdk_recon=None, method='nearest'):
+def run_network(inputs, fn, netchunk, fdk_recon=None, method):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
     if fdk_recon is not None:
