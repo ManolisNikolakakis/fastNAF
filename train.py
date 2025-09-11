@@ -78,7 +78,7 @@ class BasicTrainer(Trainer):
         # Evaluate density
         image = self.eval_dset.image
         image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
-                            self.netchunk, fdk_recon, 'nearest')
+                            self.netchunk, self.conf["render"]["method"], fdk_recon)
         image_pred = image_pred.squeeze()
         loss = {
             "proj_mse": get_mse(projs_pred, projs),

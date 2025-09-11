@@ -3,11 +3,12 @@ import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
 
 
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, fdk_recon=None, attn_importance_map=None):
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
+          fdk_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
-    if use_anatomy_sampling: # anatomy-aware point sampling
+    if use_anatomy_sampling and attn_importance_map is not None: # anatomy-aware point sampling
         z_vals = importance_based_sampling(rays_o, rays_d, near, far, n_samples, attn_importance_map)
     else:
         t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device) # uniform sampling
@@ -28,7 +29,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     bound = net.bound - 1e-6
     pts = pts.clamp(-bound, bound)
 
-    raw = run_network(pts, net, netchunk, fdk_recon, method)
+    raw = run_network(pts, net, netchunk, method, fdk_recon)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     if net_fine is not None and n_fine > 0:
@@ -43,7 +44,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
         z_vals, _ = torch.sort(torch.cat([z_vals, z_samples], -1), -1)
         pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
         pts = pts.clamp(-bound, bound)
-        raw = run_network(pts, net_fine, netchunk, fdk_recon, method)
+        raw = run_network(pts, net_fine, netchunk, method, fdk_recon)
         acc, _ = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     ret = {"acc": acc, "pts":pts}
@@ -59,7 +60,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, fdk_recon=None, method):
+def run_network(inputs, fn, netchunk, method, fdk_recon=None):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
     if fdk_recon is not None:
