@@ -31,9 +31,9 @@ class DensityNetwork(nn.Module):
     def forward(self, x, rho=None):
         
         x = self.encoder(x, self.bound)
-
         if rho is not None:
-            rho = self.rho_encoder(rho.unsqueeze(-1))
+            rho = rho.reshape(-1, 1)  # Reshape to [N, 1]
+            rho = self.rho_encoder(rho)
             x = torch.cat([x, rho], dim=-1)
         else:
             zeros = torch.zeros(x.shape[0], 8, device=x.device) # Adding just zeros...could be improved
