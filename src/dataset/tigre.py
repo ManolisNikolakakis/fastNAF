@@ -59,7 +59,6 @@ class TIGREDataset(Dataset):
 
     def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None):
         super().__init__()
-
         with open(path, "rb") as handle:
             data = pickle.load(handle)
 
@@ -134,9 +133,10 @@ class TIGREDataset(Dataset):
                 fdk_data = pickle.load(f)['fdk_recon']
             fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min()) # Normalization
             self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
-
             attn_importance_map = get_anatomy_importance_map(fdk_data) # used to sample points across interesting anatomy sections
             self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
+        else:
+            print("No FDK path provided - using default sampling")
 
     def __len__(self):
         return self.n_samples

@@ -2,20 +2,19 @@ import torch
 import torch.nn.functional as F
 
 def get_attenuation_value(coords, fdk_recon, method):
-    """
-    coords: (N, 3) normalized between 0,1
-    fdk_recon: (D, H, W) 3D tensor
-    method: 'nearest', 'mean', 'trilinear'
-    """
+    """ Generates an attenuation value for the given coordinate"""
     D, H, W = fdk_recon.shape # gets the shape of the fdk_recon tensor to convert 0-1 to grid coordinates
     grid_coords = coords * torch.tensor([D-1, H-1, W-1], device=coords.device) # converts from 0-1 to grid coordinates based on resolution
+
+    min_val = torch.zeros(3, device=coords.device, dtype=torch.long)
+    max_val = torch.tensor([D-1, H-1, W-1], device=coords.device)
      
     if method == 'nearest':
-        indices = grid_coords.round().long().clamp(0, torch.tensor([D-1, H-1, W-1], device=coords.device))
+        indices = grid_coords.round().long().clamp(min_val, max_val)
         return fdk_recon[indices[:, 0], indices[:, 1], indices[:, 2]]
     elif method == 'mean':
-        floor_coords = grid_coords.floor().long().clamp(0, torch.tensor([D-1, H-1, W-1], device=coords.device)) # lower corner
-        ceil_coords = (floor_coords + 1).clamp(0, torch.tensor([D-1, H-1, W-1], device=coords.device)) # upper corner
+        floor_coords = grid_coords.floor().long().clamp(min_val, max_val) # lower corner
+        ceil_coords = (floor_coords + 1).clamp(min_val, max_val) # upper corner
         values = []
         for i, j, k in [(0,0,0), (0,0,1), (0,1,0), (0,1,1), (1,0,0), (1,0,1), (1,1,0), (1,1,1)]: # the 8 corner voxels
             d = floor_coords[:, 0] if i == 0 else ceil_coords[:, 0]
@@ -26,4 +25,4 @@ def get_attenuation_value(coords, fdk_recon, method):
     elif method == 'trilinear':
         coords_grid = coords.view(1, 1, 1, -1, 3) # -1 defaults to the coords dimensions (N)
         fdk_batch = fdk_recon.unsqueeze(0).unsqueeze(0)
-        return F.grid_sample(fdk_batch, coords_grid, align_corners=True).squeeze()
+        return F.grid_sample(fdk_batch, coords_grid, align_corners=True).squeeze() # double check this line of code

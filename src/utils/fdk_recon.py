@@ -102,9 +102,6 @@ def perform_fdk(projections, geo, angles):
 def save_results(reconstruction, output_path, projections):
     """Save reconstruction results"""
     
-    # Save as numpy array
-    np.save(output_path.replace('.pkl', '.npy'), reconstruction)
-    
     # Save as pickle for compatibility with your training pipeline
     result_data = {
         'fdk_recon': reconstruction,

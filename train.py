@@ -44,8 +44,12 @@ class BasicTrainer(Trainer):
     def compute_loss(self, data, global_step, idx_epoch):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
-        fdk_recon = data.get("fdk_recon", None)
-        attn_importance_map = data.get("fdk_recon", None)
+        fdk_recon = None
+        attn_importance_map = None
+        if "fdk_recon" in data:
+            fdk_recon = data.get("fdk_recon", None).squeeze()
+        if "attn_importance_map" in data:
+            attn_importance_map = data.get("attn_importance_map", None).squeeze()
         ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
         projs_pred = ret["acc"]
 

@@ -3,13 +3,13 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.autograd import Function
-from torch.cuda.amp import custom_bwd, custom_fwd 
+from torch.amp import custom_fwd, custom_bwd
 
 from .backend import _backend
 
 class _hash_encode(Function):
     @staticmethod
-    @custom_fwd(cast_inputs=torch.half)
+    @custom_fwd(device_type='cuda', cast_inputs=torch.half) # updated hashgrid to newer version but probably there is a smarter way to do the device_type
     #@custom_fwd
     def forward(ctx, inputs, embeddings, offsets, base_resolution, calc_grad_inputs=False):
         # inputs: [B, D], float in [0, 1]
@@ -46,7 +46,7 @@ class _hash_encode(Function):
         return outputs
     
     @staticmethod
-    @custom_bwd
+    @custom_bwd(device_type='cuda') # same as before with the updated hashgrid
     def backward(ctx, grad):
         # grad: [B, L * C]
 
