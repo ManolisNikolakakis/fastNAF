@@ -10,7 +10,7 @@ class DensityNetwork(nn.Module):
         self.skips = skips
         self.encoder = encoder
         self.rho_encoder = nn.Linear(1, 8)
-        self.in_dim = encoder.output_dim + 8  
+        self.in_dim = encoder.output_dim + 8 # 8 is the dimension of the encoded rho
         self.bound = bound
         
         # Linear layers
