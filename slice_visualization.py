@@ -44,11 +44,11 @@ with open('src/utils/chest_fbp_tigre.pkl', 'rb') as f:
     data = pickle.load(f)
 fdk_volume = data['fdk_recon']
 
-checkpoint = torch.load("logs/naf/chest_50/ckpt.tar")
+checkpoint = torch.load("logs/tests_withfdk/chest_50/ckpt.tar", weights_only=True)
 net.load_state_dict(checkpoint['network'])
 
 slice_coords = create_slice_coords(128, 64)
-print(f"Slice coords range: [{slice_coords.min():.10f}, {slice_coords.max():.10f}]")
+#print(f"Slice coords range: [{slice_coords.min():.10f}, {slice_coords.max():.10f}]")
 
 slice_coords_normalized = (slice_coords + 0.0625) / 0.125  # Convert [-bound, bound] to [0, 1]
 rho = get_attenuation_value(slice_coords_normalized.cpu(), fdk_volume, method='nearest')
@@ -59,11 +59,11 @@ rho = torch.from_numpy(rho).float().cuda().unsqueeze(1)
 
 dummy_rho = torch.zeros(slice_coords.shape[0], 1, device=slice_coords.device)
 with torch.no_grad():
-    slice_prediction = net(slice_coords, dummy_rho)
+    slice_prediction = net(slice_coords, rho)
 slice_image = slice_prediction.reshape(128, 128)
 
 plt.figure(figsize=(6, 6))
 plt.imshow(slice_image.cpu().numpy(), cmap='gray')
 plt.axis('off')
-plt.savefig('slice_naf.jpg', dpi=300, bbox_inches='tight')
+plt.savefig('slice_pnaf.jpg', dpi=300, bbox_inches='tight')
 plt.close()
