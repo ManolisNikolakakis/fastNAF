@@ -10,8 +10,10 @@ class DensityNetwork(nn.Module):
         self.skips = skips
         self.encoder = encoder
         self.rho_encoder = nn.Linear(1, 8)
-        self.in_dim = encoder.output_dim + 8  
+        self.in_dim = encoder.output_dim + 8 # 8 is the dimension of the encoded rho
         self.bound = bound
+        self.spatial_norm = nn.LayerNorm(encoder.output_dim)
+        self.rho_norm = nn.LayerNorm(8)
         
         # Linear layers
         self.layers = nn.ModuleList(
@@ -29,11 +31,12 @@ class DensityNetwork(nn.Module):
             raise NotImplementedError("Unknown last activation")
 
     def forward(self, x, rho=None):
-        
         x = self.encoder(x, self.bound)
-
+        x = self.spatial_norm(x) * 50  # Workaround scaling to investigate if this is necessary
         if rho is not None:
+            rho = rho.reshape(-1, 1)  # Reshape to [N, 1]
             rho = self.rho_encoder(rho)
+            rho = self.rho_norm(rho)
             x = torch.cat([x, rho], dim=-1)
         else:
             zeros = torch.zeros(x.shape[0], 8, device=x.device) # Adding just zeros...could be improved

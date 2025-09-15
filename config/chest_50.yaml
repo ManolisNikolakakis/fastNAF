@@ -23,7 +23,8 @@ render:
   perturb: True
   raw_noise_std: 0.
   netchunk: 409600
-  #method: 'nearest'
+  method: 'nearest'
+  use_anatomy_sampling: True
 train:
   epoch: 3000
   n_batch: 1
@@ -35,4 +36,4 @@ train:
 log:
   i_eval: 250  # Epoch for evaluation
   i_save: 500  # Epoch for saving
-fdk_path: None
+fdk_path: "./src/utils/chest_fbp_tigre.pkl"

@@ -1,14 +1,20 @@
 import torch
 import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
+from src.utils.anatomy_awareness import save_visualization
 
 
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, fdk_recon=None, method='nearest'):
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
+          fdk_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
-    t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device)
-    z_vals = near * (1. - t_vals) + far * (t_vals)
+    if use_anatomy_sampling and attn_importance_map is not None: # anatomy-aware point sampling
+        z_vals = importance_based_sampling(rays_o, rays_d, near, far, n_samples,
+                                        attn_importance_map, net.bound, n_rays, device=near.device)
+    else:
+        t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device) # uniform sampling
+        z_vals = near * (1. - t_vals) + far * (t_vals)
 
     z_vals = z_vals.expand([n_rays, n_samples])
 
@@ -25,7 +31,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     bound = net.bound - 1e-6
     pts = pts.clamp(-bound, bound)
 
-    raw = run_network(pts, net, netchunk, fdk_recon, method)
+    raw = run_network(pts, net, netchunk, method, fdk_recon)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     if net_fine is not None and n_fine > 0:
@@ -40,7 +46,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
         z_vals, _ = torch.sort(torch.cat([z_vals, z_samples], -1), -1)
         pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
         pts = pts.clamp(-bound, bound)
-        raw = run_network(pts, net_fine, netchunk, fdk_recon, method)
+        raw = run_network(pts, net_fine, netchunk, method, fdk_recon)
         acc, _ = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     ret = {"acc": acc, "pts":pts}
@@ -56,7 +62,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, fdk_recon=None, method='nearest'):
+def run_network(inputs, fn, netchunk, method, fdk_recon=None):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
     if fdk_recon is not None:
@@ -143,10 +149,33 @@ def sample_pdf(bins, weights, N_samples, det=False):
     return samples
 
 
-        
-        
+def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_map, bound, n_rays, device):
+    bound = bound - 1e6
+   
+    # Sample uniform points for importance evaluation
+    t_vals = torch.linspace(0., 1., steps=n_samples*2, device=device)
+    z_vals = near * (1. - t_vals) + far * t_vals
+    z_vals = z_vals.expand([n_rays, n_samples*2])
+   
+    # Get 3D points along rays
+    pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
+    pts = pts.clamp(-bound, bound)
+    pts_flat = torch.reshape(pts, [-1, pts.shape[-1]])
+   
+    # Convert to importance map coordinates
+    coords = (pts_flat + bound) / (2 * bound)
+   
+    # Sample importance values
+    importance_flat = torch.ones(coords.shape[0], device=device)
+    importance = importance_flat.reshape([n_rays, n_samples*2])
+   
+    # Create sampling probabilities and sample
+    importance = importance + 1e-5
+    probs = importance / torch.sum(importance, dim=-1, keepdim=True)
+    indices = torch.multinomial(probs, n_samples, replacement=True)
+    z_vals = torch.gather(z_vals, -1, indices)
 
-
-
-
-
+    #save_visualization(None, importance_map)
+    #import pdb; pdb.set_trace()
+   
+    return z_vals

@@ -9,3 +9,6 @@ __pycache__/
 *.pyo
 *.pyd
 .Python
+
+# Log files
+logs/

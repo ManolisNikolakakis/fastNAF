@@ -3,7 +3,7 @@ import pickle
 import os
 import sys
 import numpy as np
-
+from src.utils.anatomy_awareness import get_anatomy_importance_map
 from torch.utils.data import DataLoader, Dataset
 
 
@@ -59,7 +59,6 @@ class TIGREDataset(Dataset):
 
     def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None):
         super().__init__()
-
         with open(path, "rb") as handle:
             data = pickle.load(handle)
 
@@ -127,11 +126,17 @@ class TIGREDataset(Dataset):
             )
 
         self.fdk_recon = None
+        self.attn_importance_map = None
+
         if fdk_path:
             with open(fdk_path, "rb") as f:
                 fdk_data = pickle.load(f)['fdk_recon']
             fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min()) # Normalization
             self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
+            attn_importance_map = get_anatomy_importance_map(fdk_data) # used to sample points across interesting anatomy sections
+            self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
+        else:
+            print("No FDK path provided - using default sampling")
 
     def __len__(self):
         return self.n_samples
@@ -153,6 +158,9 @@ class TIGREDataset(Dataset):
             if self.fdk_recon is not None:
                 out["fdk_recon"] = self.fdk_recon
 
+            if self.attn_importance_map is not None:
+                out["attn_importance_map"] = self.attn_importance_map
+
         elif self.type == "val":
             rays = self.rays[index]
             projs = self.projs[index]
@@ -162,6 +170,9 @@ class TIGREDataset(Dataset):
             }
             if self.fdk_recon is not None:
                 out["fdk_recon"] = self.fdk_recon
+
+            if self.attn_importance_map is not None:
+                out["attn_importance_map"] = self.attn_importance_map
 
         return out
 
