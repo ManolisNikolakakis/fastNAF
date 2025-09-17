@@ -4,6 +4,7 @@ import torch
 import imageio.v2 as iio
 import numpy as np
 import argparse
+import wandb
 
 from src.config.configloading import load_config
 from src.render import render, run_network
@@ -29,6 +30,11 @@ parser = config_parser()
 args = parser.parse_args()
 
 cfg = load_config(args.config)
+wandb.init(
+    project="fastNAF",
+    name=cfg['exp']['expname'],
+    config=cfg
+)
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -59,6 +65,13 @@ class BasicTrainer(Trainer):
         # Log
         for ls in loss.keys():
             self.writer.add_scalar(f"train/{ls}", loss[ls].item(), global_step)
+
+        if self.global_step % 10 == 0:  # Log every 10 steps to avoid spam
+            wandb.log({
+                "train/loss": loss["loss"].item(),
+                "train/epoch": idx_epoch,
+                "train/lr": self.optimizer.param_groups[0]['lr']
+            }, step=self.global_step)
 
         return loss["loss"]
 
@@ -107,6 +120,14 @@ class BasicTrainer(Trainer):
 
         for ls in loss.keys():
             self.writer.add_scalar(f"eval/{ls}", loss[ls], global_step)
+
+        wandb.log({
+            "eval/proj_mse": loss["proj_mse"],
+            "eval/proj_psnr": loss["proj_psnr"],
+            "eval/psnr_3d": loss["psnr_3d"],
+            "eval/ssim_3d": loss["ssim_3d"],
+            "eval/epoch": idx_epoch
+        }, step=self.global_step)
             
         # Save
         eval_save_dir = osp.join(self.evaldir, f"epoch_{idx_epoch:05d}")
@@ -124,4 +145,5 @@ class BasicTrainer(Trainer):
 
 trainer = BasicTrainer()
 trainer.start()
+wandb.finish()
         
