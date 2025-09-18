@@ -28,5 +28,12 @@ def calc_tv_loss(loss, x, k):
     loss["loss_tv"] = tv * k
     return loss
 
-
-
+def calc_fdk_regularization_loss(loss, neural_volume, fdk_recon, weight):
+    """Calculate MSE regularization loss between neural volume and FDK reconstruction."""
+    if fdk_recon is None:
+        return loss
+    
+    fdk_reg_loss = torch.mean((neural_volume - fdk_recon) ** 2)
+    loss["loss"] += fdk_reg_loss * weight
+    loss["loss_fdk_reg"] = fdk_reg_loss * weight
+    return loss

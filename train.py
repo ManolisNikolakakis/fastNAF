@@ -9,7 +9,7 @@ import wandb
 from src.config.configloading import load_config
 from src.render import render, run_network
 from src.trainer import Trainer
-from src.loss import calc_mse_loss
+from src.loss import calc_mse_loss, calc_fdk_regularization_loss
 from src.utils import get_psnr, get_mse, get_psnr_3d, get_ssim_3d, cast_to_image
 
 # Reproducibility
@@ -30,11 +30,12 @@ parser = config_parser()
 args = parser.parse_args()
 
 cfg = load_config(args.config)
-wandb.init(
-    project="fastNAF",
-    name=cfg['exp']['expname'],
-    config=cfg
-)
+if cfg['wandb']==True:
+    wandb.init(
+        project="fastNAF",
+        name=cfg['exp']['expname'],
+        config=cfg
+    )
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -61,17 +62,32 @@ class BasicTrainer(Trainer):
 
         loss = {"loss": 0.}
         calc_mse_loss(loss, projs, projs_pred)
+        fdk_loss = self.conf.get("fdk_loss", False)
+        if self.global_step % 10 == 0:
+            if fdk_loss and fdk_recon is not None and hasattr(self, 'eval_dset'):
+                neural_volume = run_network(
+                    self.eval_dset.voxels,
+                    self.net_fine if self.net_fine is not None else self.net,
+                    self.netchunk,
+                    self.conf["render"]["method"],
+                    fdk_recon
+                ).squeeze()
+                # Adaptive weight with exponential decay
+                initial_weight = self.conf.get("fdk_initial_weight", 0.3)
+                decay_epochs = self.conf.get("fdk_decay_epochs", 500)
+                current_weight = initial_weight * torch.exp(torch.tensor(-5.0 * idx_epoch / decay_epochs))
+                calc_fdk_regularization_loss(loss, neural_volume, fdk_recon, current_weight.item())
 
         # Log
         for ls in loss.keys():
             self.writer.add_scalar(f"train/{ls}", loss[ls].item(), global_step)
-
-        if self.global_step % 10 == 0:  # Log every 10 steps to avoid spam
-            wandb.log({
-                "train/loss": loss["loss"].item(),
-                "train/epoch": idx_epoch,
-                "train/lr": self.optimizer.param_groups[0]['lr']
-            }, step=self.global_step)
+        if self.conf["wandb"] == True:
+            if self.global_step % 10 == 0:  # Log every 10 steps to avoid spam
+                wandb.log({
+                    "train/loss": loss["loss"].item(),
+                    "train/epoch": idx_epoch,
+                    "train/lr": self.optimizer.param_groups[0]['lr']
+                }, step=self.global_step)
 
         return loss["loss"]
 
@@ -120,14 +136,14 @@ class BasicTrainer(Trainer):
 
         for ls in loss.keys():
             self.writer.add_scalar(f"eval/{ls}", loss[ls], global_step)
-
-        wandb.log({
-            "eval/proj_mse": loss["proj_mse"],
-            "eval/proj_psnr": loss["proj_psnr"],
-            "eval/psnr_3d": loss["psnr_3d"],
-            "eval/ssim_3d": loss["ssim_3d"],
-            "eval/epoch": idx_epoch
-        }, step=self.global_step)
+        if self.conf["wandb"]==True:
+            wandb.log({
+                "eval/proj_mse": loss["proj_mse"],
+                "eval/proj_psnr": loss["proj_psnr"],
+                "eval/psnr_3d": loss["psnr_3d"],
+                "eval/ssim_3d": loss["ssim_3d"],
+                "eval/epoch": idx_epoch
+            }, step=self.global_step)
             
         # Save
         eval_save_dir = osp.join(self.evaldir, f"epoch_{idx_epoch:05d}")
