@@ -150,32 +150,37 @@ def sample_pdf(bins, weights, N_samples, det=False):
 
 
 def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_map, bound, n_rays, device):
-    bound = bound - 1e6
-   
-    # Sample uniform points for importance evaluation
-    t_vals = torch.linspace(0., 1., steps=n_samples*2, device=device)
-    z_vals = near * (1. - t_vals) + far * t_vals
-    z_vals = z_vals.expand([n_rays, n_samples*2])
-   
-    # Get 3D points along rays
-    pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
-    pts = pts.clamp(-bound, bound)
-    pts_flat = torch.reshape(pts, [-1, pts.shape[-1]])
-   
-    # Convert to importance map coordinates
-    coords = (pts_flat + bound) / (2 * bound)
-   
-    # Sample importance values
-    importance_flat = torch.ones(coords.shape[0], device=device)
-    importance = importance_flat.reshape([n_rays, n_samples*2])
-   
-    # Create sampling probabilities and sample
-    importance = importance + 1e-5
-    probs = importance / torch.sum(importance, dim=-1, keepdim=True)
-    indices = torch.multinomial(probs, n_samples, replacement=True)
-    z_vals = torch.gather(z_vals, -1, indices)
+    bound = bound - 1e-6
 
-    #save_visualization(None, importance_map)
-    #import pdb; pdb.set_trace()
-   
+    # Base uniform stratified sampling (80% of samples)
+    base_samples = int(n_samples * 0.8)
+    t_vals_uniform = torch.linspace(0., 1., steps=base_samples, device=device)
+    z_vals_uniform = near * (1. - t_vals_uniform) + far * t_vals_uniform
+    z_vals_uniform = z_vals_uniform.expand([n_rays, base_samples])
+
+    # Extra importance-based samples (20% of samples)
+    extra_samples = n_samples - base_samples
+    t_vals_extra = torch.linspace(0., 1., steps=extra_samples*2, device=device)
+    z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra
+    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples*2])
+
+    # Get importance for extra samples
+    pts_extra = rays_o[..., None, :] + rays_d[..., None, :] * z_vals_extra[..., :, None]
+    pts_extra = pts_extra.clamp(-bound, bound)
+    pts_extra_flat = torch.reshape(pts_extra, [-1, pts_extra.shape[-1]])
+    coords_extra = (pts_extra_flat + bound) / (2 * bound)
+
+    importance_flat = get_attenuation_value(coords_extra, importance_map, method='trilinear')
+    importance_extra = importance_flat.reshape([n_rays, extra_samples*2])
+
+    # Sample based on importance
+    importance_extra = importance_extra + 1e-5
+    probs = importance_extra / torch.sum(importance_extra, dim=-1, keepdim=True)
+    indices = torch.multinomial(probs, extra_samples, replacement=True)
+    z_vals_importance = torch.gather(z_vals_extra, -1, indices)
+
+    # Combine and sort
+    z_vals_combined = torch.cat([z_vals_uniform, z_vals_importance], dim=-1)
+    z_vals = torch.sort(z_vals_combined, dim=-1)[0]
+
     return z_vals
