@@ -33,8 +33,25 @@ class Trainer:
         os.makedirs(self.evaldir, exist_ok=True)
 
         # Dataset
-        train_dset = Dataset(cfg["exp"]["datadir"], cfg["train"]["n_rays"], "train", device, cfg.get("fdk_path"))
-        self.eval_dset = Dataset(cfg["exp"]["datadir"], cfg["train"]["n_rays"], "val", device, cfg.get("fdk_path")) if self.i_eval > 0 else None
+        train_dset = Dataset(
+            cfg["exp"]["datadir"],
+            cfg["train"]["n_rays"],
+            "train",
+            device,
+            cfg.get("fdk_path"),
+            cfg.get("rho_coordinate", False),
+            cfg.get("render", {}).get("use_anatomy_sampling", False)
+        )
+        self.eval_dset = Dataset(
+            cfg["exp"]["datadir"],
+            cfg["train"]["n_rays"],
+            "val",
+            device,
+            cfg.get("fdk_path"),
+            cfg.get("rho_coordinate", False),
+            cfg.get("render", {}).get("use_anatomy_sampling", False)
+            ) if self.i_eval > 0 else None
+
         self.train_dloader = torch.utils.data.DataLoader(train_dset, batch_size=cfg["train"]["n_batch"])
         self.voxels = self.eval_dset.voxels if self.i_eval > 0 else None
     

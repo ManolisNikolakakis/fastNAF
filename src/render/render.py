@@ -9,11 +9,11 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
-    if use_anatomy_sampling and attn_importance_map is not None: # anatomy-aware point sampling
+    if use_anatomy_sampling and attn_importance_map is not None:
         z_vals = importance_based_sampling(rays_o, rays_d, near, far, n_samples,
                                         attn_importance_map, net.bound, n_rays, device=near.device)
     else:
-        t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device) # uniform sampling
+        t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device)
         z_vals = near * (1. - t_vals) + far * (t_vals)
 
     z_vals = z_vals.expand([n_rays, n_samples])

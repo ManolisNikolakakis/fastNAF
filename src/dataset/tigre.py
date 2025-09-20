@@ -57,7 +57,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
         super().__init__()
         with open(path, "rb") as handle:
             data = pickle.load(handle)
@@ -128,15 +128,22 @@ class TIGREDataset(Dataset):
         self.fdk_recon = None
         self.attn_importance_map = None
 
-        if fdk_path:
+        # Load FDK data only if needed by either feature
+        if fdk_path and (use_rho_coordinate or use_anatomy_sampling):
             with open(fdk_path, "rb") as f:
                 fdk_data = pickle.load(f)['fdk_recon']
-            fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min()) # Normalization
-            self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
-            attn_importance_map = get_anatomy_importance_map(fdk_data) # used to sample points across interesting anatomy sections
-            self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
+
+            if use_rho_coordinate:
+                fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min())
+                self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
+
+            if use_anatomy_sampling:
+                attn_importance_map = get_anatomy_importance_map(fdk_data)
+                self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
+
+            print(f"Loaded FDK data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
-            print("No FDK path provided - using default sampling")
+            print("No FDK path provided or features disabled - using default sampling")
 
     def __len__(self):
         return self.n_samples

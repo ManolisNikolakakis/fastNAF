@@ -57,7 +57,19 @@ class BasicTrainer(Trainer):
             fdk_recon = data.get("fdk_recon", None).squeeze()
         if "attn_importance_map" in data:
             attn_importance_map = data.get("attn_importance_map", None).squeeze()
-        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
+        ret = render(
+            rays, self.net, self.net_fine,
+            fdk_recon=fdk_recon,
+            attn_importance_map=attn_importance_map,
+            use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
+            n_samples=self.conf["render"]["n_samples"],
+            n_fine=self.conf["render"]["n_fine"],
+            perturb=self.conf["render"]["perturb"],
+            netchunk=self.conf["render"]["netchunk"],
+            raw_noise_std=self.conf["render"]["raw_noise_std"],
+            method=self.conf["render"]["method"]
+        )
+
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
@@ -104,8 +116,18 @@ class BasicTrainer(Trainer):
         H, W = projs.shape
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
-            projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine, 
-                                fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
+            projs_pred.append(render(
+                rays[i:i+self.n_rays], self.net, self.net_fine,
+                fdk_recon=fdk_recon,
+                attn_importance_map=attn_importance_map,
+                use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
+                n_samples=self.conf["render"]["n_samples"],
+                n_fine=self.conf["render"]["n_fine"],
+                perturb=self.conf["render"]["perturb"],
+                netchunk=self.conf["render"]["netchunk"],
+                raw_noise_std=self.conf["render"]["raw_noise_std"],
+                method=self.conf["render"]["method"]
+            )["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
@@ -136,13 +158,15 @@ class BasicTrainer(Trainer):
 
         for ls in loss.keys():
             self.writer.add_scalar(f"eval/{ls}", loss[ls], global_step)
+
         if self.conf["wandb"]==True:
             wandb.log({
                 "eval/proj_mse": loss["proj_mse"],
                 "eval/proj_psnr": loss["proj_psnr"],
                 "eval/psnr_3d": loss["psnr_3d"],
                 "eval/ssim_3d": loss["ssim_3d"],
-                "eval/epoch": idx_epoch
+                "eval/density_comparison": wandb.Image(cast_to_image(show_density), caption="Top: GT, Bottom: Pred"),
+                "eval/projection_comparison": wandb.Image(cast_to_image(show_proj), caption="Left: GT, Right: Pred")
             }, step=self.global_step)
             
         # Save

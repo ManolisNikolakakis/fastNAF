@@ -1,5 +1,5 @@
 exp:
-  expname: chest_50
+  expname: chest_atn_coord
   expdir: ./logs/
   datadir: ./data/chest_50.pickle
 network:
@@ -34,7 +34,9 @@ train:
   lrate_step: 1500
   resume: False
 log:
-  i_eval: 250  # Epoch for evaluation
+  i_eval: 50  # Epoch for evaluation
   i_save: 500  # Epoch for saving
-fdk_path: ./src/utils/chest_fbp_tigre.pkl
-wandb: False
+fdk_path: "./src/utils/chest_fdk_tigre.pkl"
+wandb: True
+fdk_loss: False
+rho_coordinate: True
