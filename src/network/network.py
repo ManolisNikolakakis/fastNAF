@@ -5,7 +5,7 @@ import torch.nn as nn
 class DensityNetwork(nn.Module):
     def __init__(self, encoder, bound=0.2, num_layers=8, hidden_dim=256, skips=[4], out_dim=1, last_activation="sigmoid"):
         super().__init__()
-        self.nunm_layers = num_layers
+        self.num_layers = num_layers
         self.hidden_dim = hidden_dim
         self.skips = skips
         self.encoder = encoder
@@ -14,6 +14,7 @@ class DensityNetwork(nn.Module):
         self.bound = bound
         self.spatial_norm = nn.LayerNorm(encoder.output_dim)
         self.rho_norm = nn.LayerNorm(8)
+        self.spatial_scale = nn.Parameter(torch.tensor(50.0))
         
         # Linear layers
         self.layers = nn.ModuleList(
@@ -32,7 +33,7 @@ class DensityNetwork(nn.Module):
 
     def forward(self, x, rho=None):
         x = self.encoder(x, self.bound)
-        x = self.spatial_norm(x) * 50  # Workaround scaling to investigate if this is necessary
+        x = self.spatial_norm(x) * self.spatial_scale # learnable scale that balances the contribution
         if rho is not None:
             rho = rho.reshape(-1, 1)  # Reshape to [N, 1]
             rho = self.rho_encoder(rho)

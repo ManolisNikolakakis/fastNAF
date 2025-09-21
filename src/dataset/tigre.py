@@ -129,18 +129,14 @@ class TIGREDataset(Dataset):
         self.attn_importance_map = None
 
         # Load FDK data only if needed by either feature
-        if fdk_path and (use_rho_coordinate or use_anatomy_sampling):
+        if fdk_path:
             with open(fdk_path, "rb") as f:
                 fdk_data = pickle.load(f)['fdk_recon']
-
-            if use_rho_coordinate:
                 fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min())
                 self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
-
             if use_anatomy_sampling:
                 attn_importance_map = get_anatomy_importance_map(fdk_data)
                 self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
-
             print(f"Loaded FDK data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
             print("No FDK path provided or features disabled - using default sampling")

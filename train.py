@@ -32,7 +32,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF",
+        project="fastNAF_20092025",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -73,10 +73,15 @@ class BasicTrainer(Trainer):
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
-        calc_mse_loss(loss, projs, projs_pred)
         fdk_loss = self.conf.get("fdk_loss", False)
-        if self.global_step % 10 == 0:
-            if fdk_loss and fdk_recon is not None and hasattr(self, 'eval_dset'):
+        if fdk_loss and fdk_recon is not None:
+            initial_weight = self.conf.get("fdk_initial_weight", 1)
+            decay_epochs = self.conf.get("fdk_decay_epochs", 50)
+            fdk_weight = initial_weight * torch.exp(torch.tensor(-5.0 * idx_epoch / decay_epochs))
+            rendering_weight = 1.0 - fdk_weight
+            calc_mse_loss(loss, projs, projs_pred, rendering_weight.item())
+            if idx_epoch < decay_epochs:
+                print(f"Epoch {idx_epoch}: Using FDK regularization with weight {fdk_weight.item():.4f}")
                 neural_volume = run_network(
                     self.eval_dset.voxels,
                     self.net_fine if self.net_fine is not None else self.net,
@@ -84,11 +89,9 @@ class BasicTrainer(Trainer):
                     self.conf["render"]["method"],
                     fdk_recon
                 ).squeeze()
-                # Adaptive weight with exponential decay
-                initial_weight = self.conf.get("fdk_initial_weight", 0.3)
-                decay_epochs = self.conf.get("fdk_decay_epochs", 500)
-                current_weight = initial_weight * torch.exp(torch.tensor(-5.0 * idx_epoch / decay_epochs))
-                calc_fdk_regularization_loss(loss, neural_volume, fdk_recon, current_weight.item())
+                calc_fdk_regularization_loss(loss, neural_volume, fdk_recon, fdk_weight.item())
+        else:
+            calc_mse_loss(loss, projs, projs_pred)
 
         # Log
         for ls in loss.keys():
