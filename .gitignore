@@ -3,6 +3,14 @@
 *.pickle
 *.p
 
+# JPG files
+*.jpeg
+*.jpg
+
+# Config files
+*.yaml
+*.yml
+
 # Python cache files
 __pycache__/
 *.pyc

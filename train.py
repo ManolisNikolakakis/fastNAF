@@ -64,7 +64,7 @@ class BasicTrainer(Trainer):
             use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
             n_samples=self.conf["render"]["n_samples"],
             n_fine=self.conf["render"]["n_fine"],
-            perturb=self.conf["render"]["perturb"],
+            perturb=self.conf["render"]["perturb"] and idx_epoch < self.conf["render"]["perturb_epochs"],
             netchunk=self.conf["render"]["netchunk"],
             raw_noise_std=self.conf["render"]["raw_noise_std"],
             method=self.conf["render"]["method"]
@@ -126,7 +126,7 @@ class BasicTrainer(Trainer):
                 use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
                 n_samples=self.conf["render"]["n_samples"],
                 n_fine=self.conf["render"]["n_fine"],
-                perturb=self.conf["render"]["perturb"],
+                perturb=self.conf["render"]["perturb"] and idx_epoch < self.conf["render"]["perturb_epochs"],
                 netchunk=self.conf["render"]["netchunk"],
                 raw_noise_std=self.conf["render"]["raw_noise_std"],
                 method=self.conf["render"]["method"]
