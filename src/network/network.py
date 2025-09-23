@@ -33,8 +33,8 @@ class DensityNetwork(nn.Module):
 
     def forward(self, x, rho=None):
         x = self.encoder(x, self.bound)
-        x = self.spatial_norm(x) * self.spatial_scale # learnable scale that balances the contribution
         if rho is not None:
+            x = self.spatial_norm(x) * self.spatial_scale # learnable scale that balances the contribution
             rho = rho.reshape(-1, 1)  # Reshape to [N, 1]
             rho = self.rho_encoder(rho)
             rho = self.rho_norm(rho)

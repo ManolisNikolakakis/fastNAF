@@ -6,14 +6,12 @@ export TORCH_CUDA_ARCH_LIST="8.6"
 
 # Following list is an example
 configs=(
-    "./config/chest_50_baseline.yaml"
-    "./config/chest_50_rho_only.yaml" 
-    "./config/chest_50_anatomy_only.yaml"
-    "./config/chest_50_both_features.yaml"
-    "./config/abdomen_50_baseline.yaml"
-    "./config/abdomen_50_rho_only.yaml"
-    "./config/abdomen_50_anatomy_only.yaml"
-    "./config/abdomen_50_both_features.yaml"
+    "./config/chest_naf.yaml"
+    "./config/chest_rho.yaml"
+    "./config/chest_anatomy.yaml"
+    "./config/chest_fdk.yaml"
+    "./config/chest_double_samples.yaml"
+    "./config/chest_pertubation.yaml"
 )
 
 # Log file with timestamp
