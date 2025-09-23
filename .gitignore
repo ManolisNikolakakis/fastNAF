@@ -20,6 +20,6 @@ __pycache__/
 
 # Log files
 logs/
-.log
-.json
-.gz
+*.log
+*.json
+*.gz
