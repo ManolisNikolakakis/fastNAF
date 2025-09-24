@@ -32,7 +32,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF_20092025",
+        project="fastNAF_240925",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -57,26 +57,16 @@ class BasicTrainer(Trainer):
             fdk_recon = data.get("fdk_recon", None).squeeze()
         if "attn_importance_map" in data:
             attn_importance_map = data.get("attn_importance_map", None).squeeze()
-        ret = render(
-            rays, self.net, self.net_fine,
-            fdk_recon=fdk_recon,
-            attn_importance_map=attn_importance_map,
-            use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
-            n_samples=self.conf["render"]["n_samples"],
-            n_fine=self.conf["render"]["n_fine"],
-            perturb=self.conf["render"]["perturb"] and idx_epoch < self.conf["render"]["perturb_epochs"],
-            netchunk=self.conf["render"]["netchunk"],
-            raw_noise_std=self.conf["render"]["raw_noise_std"],
-            method=self.conf["render"]["method"]
-        )
-
+        if idx_epoch >= self.conf["render"]["perturb_epochs"]:
+            self.conf["render"]["perturb"] = False
+        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
         fdk_loss = self.conf.get("fdk_loss", False)
         if fdk_loss and fdk_recon is not None:
             initial_weight = self.conf.get("fdk_initial_weight", 1)
-            decay_epochs = self.conf.get("fdk_decay_epochs", 50)
+            decay_epochs = self.conf.get("fdk_decay_epochs", 300)
             fdk_weight = initial_weight * torch.exp(torch.tensor(-5.0 * idx_epoch / decay_epochs))
             rendering_weight = 1.0 - fdk_weight
             calc_mse_loss(loss, projs, projs_pred, rendering_weight.item())
@@ -119,18 +109,8 @@ class BasicTrainer(Trainer):
         H, W = projs.shape
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
-            projs_pred.append(render(
-                rays[i:i+self.n_rays], self.net, self.net_fine,
-                fdk_recon=fdk_recon,
-                attn_importance_map=attn_importance_map,
-                use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
-                n_samples=self.conf["render"]["n_samples"],
-                n_fine=self.conf["render"]["n_fine"],
-                perturb=self.conf["render"]["perturb"] and idx_epoch < self.conf["render"]["perturb_epochs"],
-                netchunk=self.conf["render"]["netchunk"],
-                raw_noise_std=self.conf["render"]["raw_noise_std"],
-                method=self.conf["render"]["method"]
-            )["acc"])
+            projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
+                                fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
@@ -161,7 +141,6 @@ class BasicTrainer(Trainer):
 
         for ls in loss.keys():
             self.writer.add_scalar(f"eval/{ls}", loss[ls], global_step)
-
         if self.conf["wandb"]==True:
             wandb.log({
                 "eval/proj_mse": loss["proj_mse"],
@@ -189,4 +168,3 @@ class BasicTrainer(Trainer):
 trainer = BasicTrainer()
 trainer.start()
 wandb.finish()
-        

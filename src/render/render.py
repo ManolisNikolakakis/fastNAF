@@ -1,10 +1,9 @@
 import torch
 import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
-from src.utils.anatomy_awareness import save_visualization
 
-
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
+# perturb_epochs is passed but not used as a bug workaround, to be fixed
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, perturb_epochs,
           fdk_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
@@ -152,13 +151,13 @@ def sample_pdf(bins, weights, N_samples, det=False):
 def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_map, bound, n_rays, device):
     bound = bound - 1e-6
 
-    # Base uniform stratified sampling (80% of samples)
-    base_samples = int(n_samples * 0.8)
+    # Base uniform stratified sampling (30% of samples)
+    base_samples = int(n_samples * 0.3)
     t_vals_uniform = torch.linspace(0., 1., steps=base_samples, device=device)
     z_vals_uniform = near * (1. - t_vals_uniform) + far * t_vals_uniform
     z_vals_uniform = z_vals_uniform.expand([n_rays, base_samples])
 
-    # Extra importance-based samples (20% of samples)
+    # Extra importance-based samples (70% of samples)
     extra_samples = n_samples - base_samples
     t_vals_extra = torch.linspace(0., 1., steps=extra_samples*2, device=device)
     z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra

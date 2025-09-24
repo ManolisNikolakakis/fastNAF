@@ -102,6 +102,11 @@ def perform_fdk(projections, geo, angles):
 def save_results(reconstruction, output_path, projections):
     """Save reconstruction results"""
     
+    # Apply coordinate transformations to match volume in ground truth pickle file
+    reconstruction = np.rot90(reconstruction, k=1, axes=(0,2))  # 90° around y-axis
+    reconstruction = np.flip(reconstruction, axis=2)           # Flip z-axis
+    reconstruction = np.flip(reconstruction, axis=0)           # Flip x-axis
+
     # Save as pickle for compatibility with your training pipeline
     result_data = {
         'fdk_recon': reconstruction,
