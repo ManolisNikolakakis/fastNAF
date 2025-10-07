@@ -104,7 +104,7 @@ def save_results(reconstruction, output_path, projections):
     reconstruction = np.flip(reconstruction, axis=0)
 
     result_data = {
-        'fdk_recon': reconstruction,
+        'prior_recon': reconstruction,
         'shape': reconstruction.shape,
         'dtype': str(reconstruction.dtype)
     }

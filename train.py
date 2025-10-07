@@ -5,11 +5,12 @@ import imageio.v2 as iio
 import numpy as np
 import argparse
 import wandb
+import math
 
 from src.config.configloading import load_config
 from src.render import render, run_network
 from src.trainer import Trainer
-from src.loss import calc_mse_loss, calc_fdk_regularization_loss
+from src.loss import calc_mse_loss, calc_prior_regularization_loss
 from src.utils import get_psnr, get_mse, get_psnr_3d, get_ssim_3d, cast_to_image
 
 # Reproducibility
@@ -32,7 +33,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF_240925",
+        project="fastNAF_021025",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -51,35 +52,35 @@ class BasicTrainer(Trainer):
     def compute_loss(self, data, global_step, idx_epoch):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
-        fdk_recon = None
+        prior_recon = None
         attn_importance_map = None
-        if "fdk_recon" in data:
-            fdk_recon = data.get("fdk_recon", None).squeeze()
+        if "prior_recon" in data:
+            prior_recon = data.get("prior_recon", None).squeeze()
         if "attn_importance_map" in data:
             attn_importance_map = data.get("attn_importance_map", None).squeeze()
         if idx_epoch >= self.conf["render"]["perturb_epochs"]:
             self.conf["render"]["perturb"] = False
-        ret = render(rays, self.net, self.net_fine, fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
+        ret = render(rays, self.net, self.net_fine, prior_recon=prior_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
-        fdk_loss = self.conf.get("fdk_loss", False)
-        if fdk_loss and fdk_recon is not None:
-            initial_weight = self.conf.get("fdk_initial_weight", 1)
-            decay_epochs = self.conf.get("fdk_decay_epochs", 300)
-            fdk_weight = initial_weight * torch.exp(torch.tensor(-5.0 * idx_epoch / decay_epochs))
-            rendering_weight = 1.0 - fdk_weight
-            calc_mse_loss(loss, projs, projs_pred, rendering_weight.item())
+        prior_loss = self.conf.get("prior_loss", False)
+        if prior_loss and prior_recon is not None:
+            initial_weight = self.conf.get("prior_initial_weight", 1)
+            decay_epochs = self.conf.get("prior_decay_epochs", 300)
+            prior_weight = 0.5 * initial_weight * (1 + math.cos(math.pi * idx_epoch / decay_epochs))
+            rendering_weight = 1.0 - prior_weight
+            calc_mse_loss(loss, projs, projs_pred, rendering_weight)
             if idx_epoch < decay_epochs:
-                print(f"Epoch {idx_epoch}: Using FDK regularization with weight {fdk_weight.item():.4f}")
+                print(f"Epoch {idx_epoch}: Using FDK regularization with weight {prior_weight:.4f}")
                 neural_volume = run_network(
                     self.eval_dset.voxels,
                     self.net_fine if self.net_fine is not None else self.net,
                     self.netchunk,
                     self.conf["render"]["method"],
-                    fdk_recon
+                    prior_recon
                 ).squeeze()
-                calc_fdk_regularization_loss(loss, neural_volume, fdk_recon, fdk_weight.item())
+                calc_prior_regularization_loss(loss, neural_volume, prior_recon, prior_weight)
         else:
             calc_mse_loss(loss, projs, projs_pred)
 
@@ -104,19 +105,19 @@ class BasicTrainer(Trainer):
         select_ind = np.random.choice(len(self.eval_dset))
         projs = self.eval_dset.projs[select_ind]
         rays = self.eval_dset.rays[select_ind].reshape(-1, 8)
-        fdk_recon = self.eval_dset.fdk_recon
+        prior_recon = self.eval_dset.prior_recon
         attn_importance_map = self.eval_dset.attn_importance_map
         H, W = projs.shape
         projs_pred = []
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
-                                fdk_recon=fdk_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
+                                prior_recon=prior_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
         image = self.eval_dset.image
         image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
-                            self.netchunk, self.conf["render"]["method"], fdk_recon)
+                            self.netchunk, self.conf["render"]["method"], prior_recon)
         image_pred = image_pred.squeeze()
         loss = {
             "proj_mse": get_mse(projs_pred, projs),

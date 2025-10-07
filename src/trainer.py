@@ -38,7 +38,7 @@ class Trainer:
             cfg["train"]["n_rays"],
             "train",
             device,
-            cfg.get("fdk_path"),
+            cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
             cfg.get("render", {}).get("use_anatomy_sampling", False)
         )
@@ -47,7 +47,7 @@ class Trainer:
             cfg["train"]["n_rays"],
             "val",
             device,
-            cfg.get("fdk_path"),
+            cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
             cfg.get("render", {}).get("use_anatomy_sampling", False)
             ) if self.i_eval > 0 else None

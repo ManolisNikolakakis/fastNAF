@@ -57,7 +57,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda", fdk_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
         super().__init__()
         with open(path, "rb") as handle:
             data = pickle.load(handle)
@@ -125,17 +125,17 @@ class TIGREDataset(Dataset):
                 self.get_voxels(self.geo), dtype=torch.float32, device=device
             )
 
-        self.fdk_recon = None
+        self.prior_recon = None
         self.attn_importance_map = None
 
         # Load FDK data only if needed by either feature
-        if fdk_path:
-            with open(fdk_path, "rb") as f:
-                fdk_data = pickle.load(f)['fdk_recon']
-                fdk_normalized = (fdk_data - fdk_data.min()) / (fdk_data.max() - fdk_data.min())
-                self.fdk_recon = torch.tensor(fdk_normalized, dtype=torch.float32, device=device)
+        if prior_path:
+            with open(prior_path, "rb") as f:
+                prior_data = pickle.load(f)['prior_recon']
+                prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
+                self.prior_recon = torch.tensor(prior_normalized, dtype=torch.float32, device=device)
             if use_anatomy_sampling:
-                attn_importance_map = get_anatomy_importance_map(fdk_data)
+                attn_importance_map = get_anatomy_importance_map(prior_data)
                 self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
             print(f"Loaded FDK data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
@@ -158,8 +158,8 @@ class TIGREDataset(Dataset):
                 "projs": projs,
                 "rays": rays,
             }
-            if self.fdk_recon is not None:
-                out["fdk_recon"] = self.fdk_recon
+            if self.prior_recon is not None:
+                out["prior_recon"] = self.prior_recon
 
             if self.attn_importance_map is not None:
                 out["attn_importance_map"] = self.attn_importance_map
@@ -171,8 +171,8 @@ class TIGREDataset(Dataset):
                 "projs": projs,
                 "rays": rays,
             }
-            if self.fdk_recon is not None:
-                out["fdk_recon"] = self.fdk_recon
+            if self.prior_recon is not None:
+                out["prior_recon"] = self.prior_recon
 
             if self.attn_importance_map is not None:
                 out["attn_importance_map"] = self.attn_importance_map

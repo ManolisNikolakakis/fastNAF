@@ -4,7 +4,7 @@ from src.utils.attn_init import get_attenuation_value
 
 # perturb_epochs is passed but not used as a bug workaround, to be fixed
 def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, perturb_epochs,
-          fdk_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
+          prior_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
@@ -30,7 +30,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     bound = net.bound - 1e-6
     pts = pts.clamp(-bound, bound)
 
-    raw = run_network(pts, net, netchunk, method, fdk_recon)
+    raw = run_network(pts, net, netchunk, method, prior_recon)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     if net_fine is not None and n_fine > 0:
@@ -45,7 +45,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
         z_vals, _ = torch.sort(torch.cat([z_vals, z_samples], -1), -1)
         pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
         pts = pts.clamp(-bound, bound)
-        raw = run_network(pts, net_fine, netchunk, method, fdk_recon)
+        raw = run_network(pts, net_fine, netchunk, method, prior_recon)
         acc, _ = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     ret = {"acc": acc, "pts":pts}
@@ -61,12 +61,12 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, method, fdk_recon=None):
+def run_network(inputs, fn, netchunk, method, prior_recon=None):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
-    if fdk_recon is not None:
+    if prior_recon is not None:
         coords = (uvt_flat + fn.bound) / (2 * fn.bound) # clamp from [-bound, bound] to [0,1]
-        rho_values = get_attenuation_value(coords, fdk_recon, method)
+        rho_values = get_attenuation_value(coords, prior_recon, method)
         out_flat = torch.cat([fn(uvt_flat[i:i + netchunk], rho_values[i:i + netchunk]) 
                              for i in range(0, uvt_flat.shape[0], netchunk)], 0)
     else:
@@ -151,13 +151,13 @@ def sample_pdf(bins, weights, N_samples, det=False):
 def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_map, bound, n_rays, device):
     bound = bound - 1e-6
 
-    # Base uniform stratified sampling (30% of samples)
-    base_samples = int(n_samples * 0.3)
+    # Base uniform stratified sampling (50% of samples)
+    base_samples = int(n_samples * 0.5)
     t_vals_uniform = torch.linspace(0., 1., steps=base_samples, device=device)
     z_vals_uniform = near * (1. - t_vals_uniform) + far * t_vals_uniform
     z_vals_uniform = z_vals_uniform.expand([n_rays, base_samples])
 
-    # Extra importance-based samples (70% of samples)
+    # Extra importance-based samples (50% of samples)
     extra_samples = n_samples - base_samples
     t_vals_extra = torch.linspace(0., 1., steps=extra_samples*2, device=device)
     z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra
