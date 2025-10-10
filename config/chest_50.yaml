@@ -21,6 +21,7 @@ render:
   n_samples: 192
   n_fine: 0
   perturb: True
+  perturb_epochs: 300
   raw_noise_std: 0.
   netchunk: 409600
   method: 'nearest'
