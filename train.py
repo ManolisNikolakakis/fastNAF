@@ -33,7 +33,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF_debufNAF",
+        project="fastNAF_1311",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -68,7 +68,6 @@ class BasicTrainer(Trainer):
             perturb=self.conf["render"]["perturb"],
             netchunk=self.conf["render"]["netchunk"],
             raw_noise_std=self.conf["render"]["raw_noise_std"],
-            perturb_epochs=self.conf["render"]["perturb_epochs"],
             method=self.conf["render"]["method"]
         )
         projs_pred = ret["acc"]

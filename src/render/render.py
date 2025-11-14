@@ -2,8 +2,7 @@ import torch
 import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
 
-# perturb_epochs is passed but not used as a bug workaround, to be fixed
-def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std, perturb_epochs,
+def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
           prior_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
