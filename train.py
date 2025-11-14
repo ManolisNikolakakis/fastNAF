@@ -33,7 +33,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF_021025",
+        project="fastNAF_debufNAF",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -58,9 +58,19 @@ class BasicTrainer(Trainer):
             prior_recon = data.get("prior_recon", None).squeeze()
         if "attn_importance_map" in data:
             attn_importance_map = data.get("attn_importance_map", None).squeeze()
-        if idx_epoch >= self.conf["render"]["perturb_epochs"]:
-            self.conf["render"]["perturb"] = False
-        ret = render(rays, self.net, self.net_fine, prior_recon=prior_recon, attn_importance_map=attn_importance_map, **self.conf["render"])
+        ret = render(
+            rays, self.net, self.net_fine,
+            prior_recon=prior_recon,
+            attn_importance_map=attn_importance_map,
+            use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
+            n_samples=self.conf["render"]["n_samples"],
+            n_fine=self.conf["render"]["n_fine"],
+            perturb=self.conf["render"]["perturb"],
+            netchunk=self.conf["render"]["netchunk"],
+            raw_noise_std=self.conf["render"]["raw_noise_std"],
+            perturb_epochs=self.conf["render"]["perturb_epochs"],
+            method=self.conf["render"]["method"]
+        )
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
@@ -72,7 +82,7 @@ class BasicTrainer(Trainer):
             rendering_weight = 1.0 - prior_weight
             calc_mse_loss(loss, projs, projs_pred, rendering_weight)
             if idx_epoch < decay_epochs:
-                print(f"Epoch {idx_epoch}: Using FDK regularization with weight {prior_weight:.4f}")
+                print(f"Epoch {idx_epoch}: Using prior regularization with weight {prior_weight:.4f}")
                 neural_volume = run_network(
                     self.eval_dset.voxels,
                     self.net_fine if self.net_fine is not None else self.net,
