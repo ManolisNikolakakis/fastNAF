@@ -42,6 +42,16 @@ class Trainer:
             cfg.get("rho_coordinate", False),
             cfg.get("render", {}).get("use_anatomy_sampling", False)
         )
+
+        # Projection percentages
+        proj_percent = float(cfg["exp"]["projection_percentage"])
+        num_proj = len(train_dset.projs)
+        subset = max(1, int(num_proj * proj_percent / 100))
+        indices = torch.linspace(0, num_proj - 1, subset, dtype=torch.long)
+        train_dset.projs = train_dset.projs[indices]
+        train_dset.rays = train_dset.rays[indices]
+        print(f"[Projection Percentage] Using {subset}/{num_proj} projections ({proj_percent}%) for training.")
+      
         self.eval_dset = Dataset(
             cfg["exp"]["datadir"],
             cfg["train"]["n_rays"],
