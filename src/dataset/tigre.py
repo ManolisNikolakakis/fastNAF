@@ -128,7 +128,7 @@ class TIGREDataset(Dataset):
         self.prior_recon = None
         self.attn_importance_map = None
 
-        # Load FDK data only if needed by either feature
+        # Load prior data only if needed by either feature
         if prior_path:
             with open(prior_path, "rb") as f:
                 prior_data = pickle.load(f)['prior_recon']
@@ -137,9 +137,9 @@ class TIGREDataset(Dataset):
             if use_anatomy_sampling:
                 attn_importance_map = get_anatomy_importance_map(prior_data)
                 self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
-            print(f"Loaded FDK data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
+            print(f"Loaded prior data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
-            print("No FDK path provided or features disabled - using default sampling")
+            print("No prior path provided or features disabled - using default sampling")
 
     def __len__(self):
         return self.n_samples
