@@ -142,7 +142,7 @@ class TIGREDataset(Dataset):
             print("No prior path provided or features disabled - using default sampling")
 
     def __len__(self):
-        return self.n_samples
+        return int(self.projs.shape[0])
 
     def __getitem__(self, index):
         if self.type == "train":
