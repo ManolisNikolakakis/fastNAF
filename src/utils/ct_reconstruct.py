@@ -31,6 +31,21 @@ def load_data(data_path, data_type):
         geo.offDetector = np.array(data["offDetector"])
         geo.mode = data.get("mode", "cone")
         geo.accuracy = data.get("accuracy", 0.5)
+
+        #converting mm to cm
+        geo.DSD = geo.DSD / 10.0
+        geo.DSO = geo.DSO / 10.0
+        geo.dDetector = geo.dDetector / 10.0
+        geo.dVoxel = geo.dVoxel / 10.0
+        geo.sDetector = geo.nDetector * geo.dDetector
+        geo.sVoxel = geo.nVoxel * geo.dVoxel
+
+        if data.get("normalize", False):
+            gt_volume = data["image"]
+            gt_projections = tigre.Ax(gt_volume, geo, angles)
+            scaling_factor = gt_projections.max() / projections.max()
+            projections = projections * scaling_factor
+            print(f"Applied scaling factor: {scaling_factor:.2f}")
         
         return projections, geo, angles
         
@@ -167,12 +182,22 @@ def main():
     print(f"Performing {args.method.upper()} reconstruction...")
     reconstruction = reconstruct(projections, geo, angles, args.method)
 
-    # Convert to Hounsfield Units
-    mu_water = 0.02
+    print(f"Raw reconstruction - Min: {reconstruction.min():.6f}, Max: {reconstruction.max():.6f}, Mean: {reconstruction.mean():.6f}")
+
+    # Use percentile-based calibration instead of fixed mu_water
+    mu_water = np.percentile(reconstruction, 85)  # or use reconstruction.mean()
+
+    # Convert to HU
     reconstruction = (reconstruction - mu_water) / mu_water * 1000
     
-    print("Saving results...")
-    save_results(reconstruction, args.output, projections)
+    print(f"Before clipping - Min: {reconstruction.min():.2f}, Max: {reconstruction.max():.2f}")
+    print(f"Values below -1000: {(reconstruction < -1000).sum()} voxels")
+    print(f"Values above 3000: {(reconstruction > 3000).sum()} voxels")
+
+    # Clip to reasonable CT range
+    reconstruction = np.clip(reconstruction, -1000, 3000)
+
+    print(f"After HU conversion - Min: {reconstruction.min():.2f}, Max: {reconstruction.max():.2f}, Mean: {reconstruction.mean():.2f}")
 
 
 if __name__ == "__main__":
