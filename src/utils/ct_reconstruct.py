@@ -94,7 +94,7 @@ def reconstruct(projections, geo, angles, method):
         result = algs.fdk(projections, geo, angles)
     
     elif method == "sart":
-        result = algs.sart(projections, geo, angles, niter=50, blocksize=20, lmbda=1.0)
+        result = algs.sart(projections, geo, angles, niter=200, blocksize=10, lmbda=0.5)
     
     elif method == "cgls":
         result = algs.cgls(projections, geo, angles, niter=50)
@@ -189,13 +189,15 @@ def main():
 
     # Convert to HU
     reconstruction = (reconstruction - mu_water) / mu_water * 1000
-    
+
     print(f"Before clipping - Min: {reconstruction.min():.2f}, Max: {reconstruction.max():.2f}")
     print(f"Values below -1000: {(reconstruction < -1000).sum()} voxels")
     print(f"Values above 3000: {(reconstruction > 3000).sum()} voxels")
 
     # Clip to reasonable CT range
     reconstruction = np.clip(reconstruction, -1000, 3000)
+
+    save_results(reconstruction, args.output, projections)
 
     print(f"After HU conversion - Min: {reconstruction.min():.2f}, Max: {reconstruction.max():.2f}, Mean: {reconstruction.mean():.2f}")
 

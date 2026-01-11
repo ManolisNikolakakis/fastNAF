@@ -3,7 +3,8 @@ import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
 
 def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
-          prior_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False):
+          prior_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False,
+          coord_noise_std=0.0):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
@@ -60,8 +61,12 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, method, prior_recon=None):
+def run_network(inputs, fn, netchunk, method, prior_recon=None, coord_noise_std=0.0):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
+
+    if coord_noise_std > 0.0:
+        noise = torch.randn_like(uvt_flat) * coord_noise_std
+        uvt_flat = uvt_flat + noise
 
     if prior_recon is not None:
         coords = (uvt_flat + fn.bound) / (2 * fn.bound) # clamp from [-bound, bound] to [0,1]
@@ -158,9 +163,9 @@ def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_m
 
     # Extra importance-based samples (50% of samples)
     extra_samples = n_samples - base_samples
-    t_vals_extra = torch.linspace(0., 1., steps=extra_samples*2, device=device)
+    t_vals_extra = torch.linspace(0., 1., steps=extra_samples*4, device=device)
     z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra
-    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples*2])
+    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples*4])
 
     # Get importance for extra samples
     pts_extra = rays_o[..., None, :] + rays_d[..., None, :] * z_vals_extra[..., :, None]
@@ -169,12 +174,12 @@ def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_m
     coords_extra = (pts_extra_flat + bound) / (2 * bound)
 
     importance_flat = get_attenuation_value(coords_extra, importance_map, method='trilinear')
-    importance_extra = importance_flat.reshape([n_rays, extra_samples*2])
+    importance_extra = importance_flat.reshape([n_rays, extra_samples*4])
 
     # Sample based on importance
     importance_extra = importance_extra + 1e-5
     probs = importance_extra / torch.sum(importance_extra, dim=-1, keepdim=True)
-    indices = torch.multinomial(probs, extra_samples, replacement=True)
+    indices = torch.multinomial(probs, extra_samples, replacement=False)
     z_vals_importance = torch.gather(z_vals_extra, -1, indices)
 
     # Combine and sort

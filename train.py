@@ -12,6 +12,7 @@ from src.render import render, run_network
 from src.trainer import Trainer
 from src.loss import calc_mse_loss, calc_prior_regularization_loss
 from src.utils import get_psnr, get_mse, get_psnr_3d, get_ssim_3d, cast_to_image
+import time
 
 # Reproducibility
 seed = 42
@@ -33,7 +34,7 @@ args = parser.parse_args()
 cfg = load_config(args.config)
 if cfg['wandb']==True:
     wandb.init(
-        project="fastNAF_1311",
+        project="fastNAF_01_11",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -68,6 +69,7 @@ class BasicTrainer(Trainer):
             perturb=self.conf["render"]["perturb"],
             netchunk=self.conf["render"]["netchunk"],
             raw_noise_std=self.conf["render"]["raw_noise_std"],
+            coord_noise_std=self.conf["render"]["coord_noise_std"],
             method=self.conf["render"]["method"]
         )
         projs_pred = ret["acc"]
@@ -118,15 +120,21 @@ class BasicTrainer(Trainer):
         attn_importance_map = self.eval_dset.attn_importance_map
         H, W = projs.shape
         projs_pred = []
+
+        render_conf = {**self.conf["render"], "perturb": False, "coord_noise_std": 0.0}
+
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
-                                prior_recon=prior_recon, attn_importance_map=attn_importance_map, **self.conf["render"])["acc"])
+                                prior_recon=prior_recon, attn_importance_map=attn_importance_map, 
+                                **render_conf)["acc"])
+        
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
         image = self.eval_dset.image
         image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
-                            self.netchunk, self.conf["render"]["method"], prior_recon)
+                            self.netchunk, self.conf["render"]["method"], prior_recon,
+                            coord_noise_std=0.0)
         image_pred = image_pred.squeeze()
         loss = {
             "proj_mse": get_mse(projs_pred, projs),
@@ -174,7 +182,15 @@ class BasicTrainer(Trainer):
 
         return loss
 
-
+start_time = time.time()
 trainer = BasicTrainer()
+
 trainer.start()
+total_time = (time.time() - start_time)/3600
+
+print(f"\n{'='*50}")
+print(f"Training completed in {total_time:.2f}h")
+print(f"{'='*50}")
+
+
 wandb.finish()

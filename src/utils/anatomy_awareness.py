@@ -53,52 +53,51 @@ def save_visualization(volume, importance_map):
     plt.close()
     print(f"Saved importance_map.jpg")
 
-def get_anatomy_importance_map(volume, edge_enhancement=True):
+def get_anatomy_importance_map(volume):
     """Generate multi-scale anatomy-aware importance map for smart ray sampling."""
 
     importance_map = np.zeros_like(volume, dtype=np.float32)
     
-    if edge_enhancement:
-        # Multi-scale gradient analysis for different anatomical structures
-        # Fine scale: vessels, small structures (sigma=0.5, kernel effectively ~3px)
-        volume_fine = gaussian_filter(volume, sigma=0.5)
-        grad_x_fine = sobel(volume_fine, axis=0)
-        grad_y_fine = sobel(volume_fine, axis=1)
-        grad_z_fine = sobel(volume_fine, axis=2)
-        fine_magnitude = np.sqrt(grad_x_fine**2 + grad_y_fine**2 + grad_z_fine**2)
+    # Multi-scale gradient analysis for different anatomical structures
+    # Fine scale: vessels, small structures (sigma=0.5, kernel effectively ~3px)
+    volume_fine = gaussian_filter(volume, sigma=0.5)
+    grad_x_fine = sobel(volume_fine, axis=0)
+    grad_y_fine = sobel(volume_fine, axis=1)
+    grad_z_fine = sobel(volume_fine, axis=2)
+    fine_magnitude = np.sqrt(grad_x_fine**2 + grad_y_fine**2 + grad_z_fine**2)
 
-        # Coarse scale: organ boundaries (sigma=1.5, kernel effectively ~7px)
-        volume_coarse = gaussian_filter(volume, sigma=1.5)
-        grad_x_coarse = sobel(volume_coarse, axis=0)
-        grad_y_coarse = sobel(volume_coarse, axis=1)
-        grad_z_coarse = sobel(volume_coarse, axis=2)
-        coarse_magnitude = np.sqrt(grad_x_coarse**2 + grad_y_coarse**2 + grad_z_coarse**2)
+    # Coarse scale: organ boundaries (sigma=1.5, kernel effectively ~7px)
+    volume_coarse = gaussian_filter(volume, sigma=1.5)
+    grad_x_coarse = sobel(volume_coarse, axis=0)
+    grad_y_coarse = sobel(volume_coarse, axis=1)
+    grad_z_coarse = sobel(volume_coarse, axis=2)
+    coarse_magnitude = np.sqrt(grad_x_coarse**2 + grad_y_coarse**2 + grad_z_coarse**2)
 
-        # Combine with different importance weights
-        # Fine structures get higher priority for detail preservation
-        combined_gradients = 0.7 * fine_magnitude + 0.3 * coarse_magnitude
+    # Combine with different importance weights
+    # Fine structures get higher priority for detail preservation
+    combined_gradients = 0.7 * fine_magnitude + 0.3 * coarse_magnitude
 
-        # Multi-threshold approach instead of single threshold
-        # Use percentiles to adapt to each volume's gradient distribution
-        low_threshold = np.percentile(combined_gradients, 60)   # Subtle boundaries
-        med_threshold = np.percentile(combined_gradients, 80)   # Clear boundaries
-        high_threshold = np.percentile(combined_gradients, 90)  # Sharp boundaries
+    # Multi-threshold approach instead of single threshold
+    # Use percentiles to adapt to each volume's gradient distribution
+    low_threshold = np.percentile(combined_gradients, 60)   # Subtle boundaries
+    med_threshold = np.percentile(combined_gradients, 80)   # Clear boundaries
+    high_threshold = np.percentile(combined_gradients, 90)  # Sharp boundaries
 
-        # Create importance levels
-        importance_map = np.zeros_like(combined_gradients)
-        importance_map[combined_gradients > low_threshold] = 0.3
-        importance_map[combined_gradients > med_threshold] = 0.6
-        importance_map[combined_gradients > high_threshold] = 1.0
+    # Create importance levels
+    importance_map = np.zeros_like(combined_gradients)
+    importance_map[combined_gradients > low_threshold] = 0.3
+    importance_map[combined_gradients > med_threshold] = 0.6
+    importance_map[combined_gradients > high_threshold] = 1.0
 
-        # Add base importance to avoid completely ignoring smooth regions
-        base_importance = 0.1
-        importance_map = base_importance + (1.0 - base_importance) * importance_map
+    # Add base importance to avoid completely ignoring smooth regions
+    base_importance = 0.1
+    importance_map = base_importance + (1.0 - base_importance) * importance_map
 
-        # Light smoothing to reduce noise while preserving structure
-        importance_map = gaussian_filter(importance_map, sigma=0.8)
+    # Light smoothing to reduce noise while preserving structure
+    importance_map = gaussian_filter(importance_map, sigma=0.8)
 
-        # Final normalization to [0,1]
-        importance_map = (importance_map - importance_map.min()) / \
-                        (importance_map.max() - importance_map.min() + 1e-8)
+    # Final normalization to [0,1]
+    importance_map = (importance_map - importance_map.min()) / \
+                    (importance_map.max() - importance_map.min() + 1e-8)
 
     return importance_map
