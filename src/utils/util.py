@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 import cv2
 from tqdm import tqdm
 import pickle
+from scipy.ndimage import binary_erosion
 
 from skimage.metrics import structural_similarity
 
@@ -122,3 +123,22 @@ def cast_to_image(tensor, normalize=True):
     if normalize:
         img = cv2.normalize(img, None, 0, 1, cv2.NORM_MINMAX)
     return img[..., np.newaxis]
+
+def create_anatomy_mask(prior_volume, threshold=0.1, erode_iterations=2):
+    """
+    Create mask for anatomical regions (exclude air) in normalized [0,1] space.
+    
+    Args:
+        prior_volume: Prior reconstruction in [0, 1] space
+        threshold: Values below this are considered air (default 0.1)
+        erode_iterations: Shrink mask to avoid boundary artifacts
+    """
+    # Create mask: 1 for anatomy, 0 for air
+    mask = (prior_volume > threshold).float()
+    
+    # Convert to numpy for erosion, then back to torch
+    mask_np = mask.cpu().numpy()
+    mask_np = binary_erosion(mask_np, iterations=erode_iterations).astype(np.float32)
+    mask = torch.from_numpy(mask_np).to(prior_volume.device)
+    
+    return mask

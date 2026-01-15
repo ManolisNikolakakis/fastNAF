@@ -23,6 +23,7 @@ def get_attenuation_value(coords, prior_recon, method):
             values.append(prior_recon[d, h, w])
         return torch.stack(values, dim=1).mean(dim=1) # convert to 2D vector and calculate average in GPU
     elif method == 'trilinear':
-        coords_grid = coords.view(1, 1, 1, -1, 3) # -1 defaults to the coords dimensions (N)
+        coords_normalized = coords * 2.0 - 1.0
+        coords_grid = coords_normalized.view(1, 1, 1, -1, 3) # -1 defaults to the coords dimensions (N)
         prior_batch = prior_recon.unsqueeze(0).unsqueeze(0)
         return F.grid_sample(prior_batch, coords_grid, align_corners=True).squeeze() # double check this line of code

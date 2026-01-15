@@ -163,9 +163,9 @@ def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_m
 
     # Extra importance-based samples (50% of samples)
     extra_samples = n_samples - base_samples
-    t_vals_extra = torch.linspace(0., 1., steps=extra_samples*4, device=device)
+    t_vals_extra = torch.linspace(0., 1., steps=extra_samples, device=device)
     z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra
-    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples*4])
+    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples])
 
     # Get importance for extra samples
     pts_extra = rays_o[..., None, :] + rays_d[..., None, :] * z_vals_extra[..., :, None]
@@ -174,7 +174,7 @@ def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_m
     coords_extra = (pts_extra_flat + bound) / (2 * bound)
 
     importance_flat = get_attenuation_value(coords_extra, importance_map, method='trilinear')
-    importance_extra = importance_flat.reshape([n_rays, extra_samples*4])
+    importance_extra = importance_flat.reshape([n_rays, extra_samples])
 
     # Sample based on importance
     importance_extra = importance_extra + 1e-5

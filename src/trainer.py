@@ -6,6 +6,7 @@ from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm, trange
 from shutil import copyfile
 import numpy as np
+from src.utils import create_anatomy_mask
 
 from .dataset import TIGREDataset as Dataset
 from .network import get_network
@@ -64,6 +65,15 @@ class Trainer:
 
         self.train_dloader = torch.utils.data.DataLoader(train_dset, batch_size=cfg["train"]["n_batch"])
         self.voxels = self.eval_dset.voxels if self.i_eval > 0 else None
+        
+        self.anatomy_mask = None
+        if cfg.get("prior_path") is not None and hasattr(train_dset, 'prior_recon'):
+            mask_threshold = cfg.get("prior_mask_threshold", 0.1)
+            mask_erode = cfg.get("prior_mask_erode", 2)
+            print(f"Creating anatomy mask (threshold={mask_threshold}, erode={mask_erode})...")
+            self.anatomy_mask = create_anatomy_mask(train_dset.prior_recon, threshold=mask_threshold, erode_iterations=mask_erode)
+            active_pct = 100 * self.anatomy_mask.mean().item()
+            print(f"Anatomy mask created: {self.anatomy_mask.sum().item()}/{self.anatomy_mask.numel()} active voxels ({active_pct:.1f}%)")
     
         # Network
         network = get_network(cfg["network"]["net_type"])

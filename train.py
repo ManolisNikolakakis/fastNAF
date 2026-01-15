@@ -1,4 +1,3 @@
-import os
 import os.path as osp
 import torch
 import imageio.v2 as iio
@@ -6,6 +5,8 @@ import numpy as np
 import argparse
 import wandb
 import math
+from datetime import datetime
+import os
 
 from src.config.configloading import load_config
 from src.render import render, run_network
@@ -33,8 +34,9 @@ args = parser.parse_args()
 
 cfg = load_config(args.config)
 if cfg['wandb']==True:
+    current_date = datetime.now().strftime("%m%d%Y")
     wandb.init(
-        project="fastNAF_01_11",
+        project=f"fastNAF_{current_date}",
         name=cfg['exp']['expname'],
         config=cfg
     )
@@ -91,7 +93,7 @@ class BasicTrainer(Trainer):
                     self.conf["render"]["method"],
                     prior_recon
                 ).squeeze()
-                calc_prior_regularization_loss(loss, neural_volume, prior_recon, prior_weight)
+                calc_prior_regularization_loss(loss, neural_volume, prior_recon, prior_weight, anatomy_mask=self.anatomy_mask)
         else:
             calc_mse_loss(loss, projs, projs_pred)
 
