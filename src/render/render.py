@@ -30,8 +30,18 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     bound = net.bound - 1e-6
     pts = pts.clamp(-bound, bound)
 
+    #pts_normalized = pts / bound  # Normalize to [-1, 1]
+    #near_boundary_mask = (torch.abs(pts_normalized) > 0.95).any(dim=-1)  # [n_rays, n_samples]
+    #boundary_ray_fraction = near_boundary_mask.float().mean(dim=-1)  # [n_rays]
+    #is_boundary_ray = boundary_ray_fraction > 0.5  # Ray is "bad" if >50% samples are at boundary
+
+    near_boundary = (torch.abs(pts) > bound * 0.95).any(dim=-1).any(dim=-1)
+
     raw = run_network(pts, net, netchunk, method, prior_recon)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
+
+    # ZERO OUT BOUNDARY RAYS in accumulation
+    acc = torch.where(near_boundary, torch.zeros_like(acc), acc)
 
     if net_fine is not None and n_fine > 0:
         acc_0 = acc
@@ -61,15 +71,15 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
-def run_network(inputs, fn, netchunk, method, prior_recon=None, coord_noise_std=0.0):
+def run_network(inputs, fn, netchunk, method, prior_recon=None, coord_noise_std=0.0, use_rho_coordinate=False):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
     if coord_noise_std > 0.0:
         noise = torch.randn_like(uvt_flat) * coord_noise_std
         uvt_flat = uvt_flat + noise
 
-    if prior_recon is not None:
-        coords = (uvt_flat + fn.bound) / (2 * fn.bound) # clamp from [-bound, bound] to [0,1]
+    if prior_recon is not None and use_rho_coordinate:
+        coords = (uvt_flat + fn.bound) / (2 * fn.bound)
         rho_values = get_attenuation_value(coords, prior_recon, method)
         out_flat = torch.cat([fn(uvt_flat[i:i + netchunk], rho_values[i:i + netchunk]) 
                              for i in range(0, uvt_flat.shape[0], netchunk)], 0)
