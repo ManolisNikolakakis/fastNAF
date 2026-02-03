@@ -1,0 +1,49 @@
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: <pod_name> # Replace with your pod name
+    namespace: default # Replace with your namespace
+  spec:
+    containers:
+    - name: <pod_name> # Replace with your container name
+      image: dakshshah03/naf_env:0.1.1
+      command: ["bash", "-c"]
+      args:
+      - apt update && apt install -y tmux nvtop tree git libgl1-mesa-glx libglib2.0-0 && sleep infinity
+      volumeMounts:
+      - name: persistent-vol
+        mountPath: /home/persistent
+      - mountPath: /dev/shm
+        name: dshm
+      resources:
+        limits:
+          memory: 32Gi
+          cpu: "6"
+          nvidia.com/gpu: "1"
+          ephemeral-storage: 30Gi
+        requests:
+          memory: 32Gi
+          cpu: "6"
+          nvidia.com/gpu: "1"
+          ephemeral-storage: 30Gi
+    volumes:
+    - name: persistent-vol
+      persistentVolumeClaim:
+        claimName: <persistent_volume_claim_name> # Replace with your PVC name
+    - name: dshm
+      emptyDir:
+        medium: Memory
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: nvidia.com/gpu.product
+              operator: In
+              values:
+              - NVIDIA-GeForce-RTX-3090
+              - NVIDIA-A10
+              - NVIDIA-GeForce-RTX-4090
+              - NVIDIA-TITAN-RTX
+              - NVIDIA-RTX-A5000
+    restartPolicy: Never

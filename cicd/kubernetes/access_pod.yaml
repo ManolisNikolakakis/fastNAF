@@ -1,0 +1,34 @@
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: <pod_name> # Replace with your pod name
+    namespace: default
+  spec:
+    containers:
+    - name: <pod_name> # Replace with your container name
+      image: ubuntu:latest
+      command: ["bash", "-c"]
+      args:
+      - apt update && apt install -y tmux nvtop tree git libgl1-mesa-glx libglib2.0-0 && sleep infinity
+      volumeMounts:
+      - name: persistent-vol
+        mountPath: /home/persistent
+      - mountPath: /dev/shm
+        name: dshm
+      resources:
+        limits:
+          memory: 8Gi
+          cpu: "1"
+          ephemeral-storage: 5Gi
+        requests:
+          memory: 8Gi
+          cpu: "1"
+          ephemeral-storage: 5Gi
+    volumes:
+    - name: persistent-vol
+      persistentVolumeClaim:
+        claimName: <persistent_volume_claim_name> # Replace with your PVC name
+    - name: dshm
+      emptyDir:
+        medium: Memory
+    restartPolicy: Never

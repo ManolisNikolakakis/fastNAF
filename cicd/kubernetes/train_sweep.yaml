@@ -1,0 +1,74 @@
+# Generated from kubernetes/pod.yaml - converted to a Kubernetes Job
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: <job_name> # Replace with your job name
+  namespace: default
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        job-name: <job_name> # Replace with your job name
+    spec:
+      containers:
+      - name: <pod_name> # Replace with your container name
+        image: dakshshah03/naf_env:0.1.1
+        env:
+        - name: WANDB_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: <wandb_secret_name> # Replace with your WandB secret name
+              key: <wandb_api_key_secret_key> # Replace with your WandB API key secret key
+        command: ["bash", "-lc"]
+        args:
+        - |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends tmux nvtop tree git libgl1-mesa-glx libglib2.0-0
+          apt-get clean
+          rm -rf /var/lib/apt/lists/*
+          conda activate naf
+          # run the experiments script from the persistent fastNAF directory
+          cd /home/persistent/fastNAF
+          ./run_experiments_parallel.sh
+        workingDir: /home/persistent/fastNAF
+        volumeMounts:
+        - name: persistent-vol
+          mountPath: /home/persistent
+        - mountPath: /dev/shm
+          name: dshm
+        resources:
+          limits:
+            memory: 32Gi
+            cpu: "12"
+            nvidia.com/gpu: "4"
+            ephemeral-storage: 50Gi
+          requests:
+            memory: 32Gi
+            cpu: "12"
+            nvidia.com/gpu: "4"
+            ephemeral-storage: 50Gi
+      restartPolicy: Never
+      volumes:
+      - name: persistent-vol
+        persistentVolumeClaim:
+          claimName: <persistent_volume_claim_name> # Replace with your PVC name
+      - name: dshm
+        emptyDir:
+          medium: Memory
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: nvidia.com/gpu.product
+                operator: In
+                values:
+                - NVIDIA-GeForce-RTX-3090
+                - NVIDIA-A10
+                - NVIDIA-GeForce-RTX-4090
+                - NVIDIA-TITAN-RTX
+                - NVIDIA-RTX-A5000
