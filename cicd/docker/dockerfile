@@ -1,20 +1,15 @@
 FROM nvidia/cuda:12.1.0-devel-ubuntu22.04
 
-# Add NVIDIA runtime labels for K8s
 LABEL com.nvidia.volumes.needed="nvidia_driver"
 LABEL com.nvidia.cuda.version="12.1"
 
-# Set environment variables
 ENV DEBIAN_FRONTEND=noninteractive
 ENV CONDA_DIR=/opt/conda
 ENV CUDA_VERSION=12.1
-# Add conda environments to PATH so binaries are available by default
 ENV PATH=/opt/conda/envs/tigre/bin:/opt/conda/envs/naf/bin:$CONDA_DIR/bin:$PATH
 
-# Fix /tmp permissions issue
 RUN chmod 1777 /tmp
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y \
     wget \
     bzip2 \
@@ -28,7 +23,6 @@ RUN apt-get update && apt-get install -y \
     python3-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Miniconda
 RUN wget --quiet https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O /tmp/miniconda.sh && \
     /bin/bash /tmp/miniconda.sh -b -p $CONDA_DIR && \
     rm /tmp/miniconda.sh && \
@@ -37,27 +31,22 @@ RUN wget --quiet https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86
     echo "yes" | $CONDA_DIR/bin/conda init bash && \
     $CONDA_DIR/bin/conda clean -afy
 
-# Create conda environment
 RUN $CONDA_DIR/bin/conda create -n naf python=3.9 -y --override-channels -c conda-forge && \
     $CONDA_DIR/bin/conda clean -afy
 
-# Copy tigre environment file and create tigre conda environment
 COPY tigre_environment.yml /workspace/
 RUN $CONDA_DIR/bin/conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main && \
     $CONDA_DIR/bin/conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r && \
     $CONDA_DIR/bin/conda env create -f /workspace/tigre_environment.yml && \
     $CONDA_DIR/bin/conda clean -afy
 
-# Copy and install TIGRE from source
 COPY TIGRE-3.0/ /workspace/TIGRE-3.0/
 RUN export CUDAHOME=/usr/local/cuda && \
     cd /workspace/TIGRE-3.0/Python && \
     /opt/conda/envs/tigre/bin/pip install .
 
-# Set working directory
 WORKDIR /workspace
 
-# Install Python packages (combined into fewer layers)
 RUN /opt/conda/envs/naf/bin/pip install --no-cache-dir \
     appdirs==1.4.4 \
     brotli==1.0.9 \
@@ -137,5 +126,4 @@ RUN /opt/conda/envs/naf/bin/pip install --no-cache-dir \
     triton==3.1.0 \
     --index-url https://download.pytorch.org/whl/cu121
 
-# Default command
 CMD ["/bin/bash"]
