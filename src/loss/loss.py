@@ -37,6 +37,8 @@ def calc_prior_regularization_loss(loss, neural_volume, prior_recon, weight, ana
         indices = torch.randperm(total_voxels, device=neural_volume.device)[:n_samples]
         neural_sample = neural_volume.flatten()[indices]
         prior_sample = prior_recon.flatten()[indices]
+
+        anatomy_mask=None
         
         if anatomy_mask is not None:
             mask_sample = anatomy_mask.flatten()[indices]
