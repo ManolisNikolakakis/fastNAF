@@ -134,8 +134,8 @@ class TIGREDataset(Dataset):
                 prior_data = pickle.load(f)['prior_recon']
 
                 # Smooth the prior to make it a softer constraint
-                from scipy.ndimage import gaussian_filter
-                prior_data = gaussian_filter(prior_data, sigma=1.0)  # Try 1.0, 1.5, 2.0
+                #from scipy.ndimage import gaussian_filter
+                #prior_data = gaussian_filter(prior_data, sigma=1.0)  # Try 1.0, 1.5, 2.0
                 
                 prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
                 self.prior_recon = torch.tensor(prior_normalized, dtype=torch.float32, device=device)

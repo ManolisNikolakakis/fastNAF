@@ -72,17 +72,16 @@ class BasicTrainer(Trainer):
             netchunk=self.conf["render"]["netchunk"],
             raw_noise_std=self.conf["render"]["raw_noise_std"],
             coord_noise_std=self.conf["render"]["coord_noise_std"],
-            method=self.conf["render"]["method"],
-            use_rho_coordinate=self.conf.get("rho_coordinate", False)
+            method=self.conf["render"]["method"]
         )
         projs_pred = ret["acc"]
 
         loss = {"loss": 0.}
         prior_loss = self.conf.get("prior_loss", False)
         if prior_loss and prior_recon is not None:
-            initial_weight = self.conf.get("prior_initial_weight", 0.2)
+            initial_weight = self.conf.get("prior_initial_weight", 1)
             decay_epochs = self.conf.get("prior_decay_epochs", 300)
-            prior_weight = initial_weight * (1 + math.cos(math.pi * idx_epoch / decay_epochs))
+            prior_weight = 0.5 * initial_weight * (1 + math.cos(math.pi * idx_epoch / decay_epochs))
             rendering_weight = 1.0 - prior_weight
             calc_mse_loss(loss, projs, projs_pred, rendering_weight)
             if idx_epoch < decay_epochs:
@@ -124,12 +123,7 @@ class BasicTrainer(Trainer):
         H, W = projs.shape
         projs_pred = []
 
-        render_conf = {
-            **self.conf["render"],
-            "perturb": False,
-            "coord_noise_std": 0.0,
-            "use_rho_coordinate": self.conf.get("rho_coordinate", False)
-        }
+        render_conf = {**self.conf["render"], "perturb": False, "coord_noise_std": 0.0}
 
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
@@ -140,7 +134,6 @@ class BasicTrainer(Trainer):
 
         # Evaluate density
         image = self.eval_dset.image
-
         image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
                             self.netchunk, self.conf["render"]["method"], prior_recon,
                             coord_noise_std=0.0)
