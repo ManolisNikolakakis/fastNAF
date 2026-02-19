@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 import os
 import math
 
@@ -35,7 +36,6 @@ def show_and_save_images_with_difference(image_path1, image_path2, output_dir="o
     """
     # Set larger font size for all titles
     plt.rcParams['font.size'] = 14
-
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
     
@@ -63,21 +63,25 @@ def show_and_save_images_with_difference(image_path1, image_path2, output_dir="o
     # Create main figure with 1x2 grid
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=figsize)
     
+    fig.subplots_adjust(wspace=0.3)
+
     # Rendered image
-    ax1.imshow(img_array2, cmap='gray', vmin=0, vmax=255)
+    ax1.imshow(img_array2, cmap='gray', vmin=0, vmax=255, aspect='auto')
     ax1.set_title('Rendered Image (128x128)', fontsize=16)
     ax1.axis('off')
     
     # Difference map with a colormap to highlight differences, using fixed scale
-    im2 = ax2.imshow(difference, cmap='viridis', vmin=0, vmax=max_diff)
+    im2 = ax2.imshow(difference, cmap='viridis', vmin=0, vmax=max_diff, aspect='auto')
     ax2.set_title('Pixel-wise Difference', fontsize=16)
     ax2.axis('off')
-    plt.colorbar(im2, ax=ax2, label='Absolute Difference')
+    divider = make_axes_locatable(ax2)
+    cax = divider.append_axes("right", size="5%", pad=0.05)
+    plt.colorbar(im2, cax=cax, label='Absolute Difference')
     
     plt.tight_layout()
     
     # Save the complete comparison visualization
-    fig.savefig(os.path.join(output_dir, 'comparison5.png'), 
+    fig.savefig(os.path.join(output_dir, 'comparison_renaf50.png'), 
                 bbox_inches='tight', dpi=300)
     
     plt.show()
@@ -87,8 +91,8 @@ def main():
     Example usage of the function.
     """
     # Replace with your image paths
-    image_path1 = "0_xray0000.png"
-    image_path2 = "rendered_5_00000.png"
+    image_path1 = "figures/100renaf/gt_3.png"
+    image_path2 = "figures/50renaf/model_3.png"
     
     # Show images with difference visualization and save results
     show_and_save_images_with_difference(image_path1, image_path2)

@@ -6,21 +6,21 @@ rows:
     gt: src/utils/figures/input/fastNAF_02052026-chest.png
     naf: null
     neas: null
-    rhonerf: null
+    rhonerf: src/utils/figures/input/chest_rho.png
     renaf: src/utils/figures/input/fastNAF_02052026-chest.png
 
   - name: Jaw
     gt: src/utils/figures/input/fastNAF_02072026-jaw.png
     naf: null
     neas: null
-    rhonerf: null
+    rhonerf: src/utils/figures/input/jaw_rho.png
     renaf: src/utils/figures/input/fastNAF_02072026-jaw.png
 
   - name: Foot
     gt: src/utils/figures/input/fastNAF_02072026-foot.png
     naf: null
     neas: null
-    rhonerf: null
+    rhonerf: src/utils/figures/input/foot_rho.png
     renaf: src/utils/figures/input/fastNAF_02072026-foot.png
 
   - name: Abdomen

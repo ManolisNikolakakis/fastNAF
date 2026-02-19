@@ -1,7 +1,8 @@
 exp:
-  expname: chest_atn_coord
+  expname: chest_optimal_50
   expdir: ./logs/
   datadir: ./data/chest_50.pickle
+  projection_percentage: 100
 network:
   net_type: mlp
   num_layers: 4
@@ -21,7 +22,6 @@ render:
   n_samples: 192
   n_fine: 0
   perturb: True
-  perturb_epochs: 300
   raw_noise_std: 0.
   netchunk: 409600
   method: 'nearest'
