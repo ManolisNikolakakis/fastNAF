@@ -25,7 +25,7 @@ render:
   raw_noise_std: 0.01
   netchunk: 409600
   method: 'nearest'
-  use_anatomy_sampling: True
+  use_anatomy_sampling: False
   coord_noise_std: 0.01 
 train:
   epoch: 3000
