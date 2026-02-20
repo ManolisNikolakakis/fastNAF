@@ -74,6 +74,18 @@ def load_data(data_path, data_type):
         raise ValueError(f"Unknown data type: {data_type}")
 
 
+def apply_subset(projections, angles, subset_pct):
+    """Evenly sample a percentage of projections (and matching angles)."""
+    total = projections.shape[0]
+    n_keep = max(1, round(total * subset_pct / 100.0))
+    indices = np.linspace(0, total - 1, n_keep, dtype=int)
+    projections = projections[indices]
+    if angles is not None:
+        angles = angles[indices]
+    print(f"Subset: using {n_keep}/{total} radiographs ({subset_pct}%)")
+    return projections, angles
+
+
 def reconstruct(projections, geo, angles, method):
     """Perform reconstruction using specified method"""
     if geo is None:
@@ -173,11 +185,19 @@ def main():
                        help='Reconstruction method')
     parser.add_argument('--type', choices=['pickle', 'radiographs', 'sinogram'], 
                        default='pickle', help='Input data type')
+    parser.add_argument('--subset', type=float, default=100.0,
+                       help='Percentage of radiographs to use, sampled evenly (0-100, default: 100)')
     
     args = parser.parse_args()
+
+    if not (0 < args.subset <= 100):
+        parser.error("--subset must be between 0 (exclusive) and 100 (inclusive)")
     
     print(f"Loading {args.type} data from: {args.input}")
     projections, geo, angles = load_data(args.input, args.type)
+
+    if args.subset < 100.0:
+        projections, angles = apply_subset(projections, angles, args.subset)
     
     print(f"Performing {args.method.upper()} reconstruction...")
     reconstruction = reconstruct(projections, geo, angles, args.method)
