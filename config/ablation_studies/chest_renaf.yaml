@@ -1,5 +1,5 @@
 exp:
-  expname: chest_noise_optimal
+  expname: chest_renaf
   expdir: ./logs/
   datadir: ./data/chest_50.pickle
   projection_percentage: 100

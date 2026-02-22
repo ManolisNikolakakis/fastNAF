@@ -1,5 +1,5 @@
 exp:
-  expname: chest_naf_10
+  expname: chest_naf
   expdir: ./logs/
   datadir: ./data/chest_50.pickle
   projection_percentage: 10

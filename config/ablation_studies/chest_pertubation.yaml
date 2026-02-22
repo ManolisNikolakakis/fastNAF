@@ -1,5 +1,5 @@
 exp:
-  expname: chest_pertubation_150_epochs_05
+  expname: chest_pertubation
   expdir: ./logs/
   datadir: ./data/chest_50.pickle
   projection_percentage: 100
