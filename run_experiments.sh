@@ -71,10 +71,27 @@ export TORCH_CUDA_ARCH_LIST="8.6"
 
 # Following list is an example
 configs=(
-    "./config/naf/abdomen_naf.yaml"
-    "./config/naf/chest_naf.yaml"
-    "./config/naf/foot_naf.yaml"
-    "./config/naf/jaw_naf.yaml"
+    "./config/ablation_studies/chest_anatomy.yaml"
+    "./config/ablation_studies/chest_naf.yaml"
+    "./config/ablation_studies/chest_pertubation.yaml"
+    "./config/ablation_studies/chest_prior.yaml"
+    "./config/ablation_studies/chest_renaf.yaml"
+    "./config/percentages/abdomen_5.yaml"
+    "./config/percentages/abdomen_10.yaml"
+    "./config/percentages/abdomen_20.yaml"
+    "./config/percentages/abdomen_50.yaml"
+    "./config/percentages/chest_5.yaml"
+    "./config/percentages/chest_10.yaml"
+    "./config/percentages/chest_20.yaml"
+    "./config/percentages/chest_50.yaml"
+    "./config/percentages/foot_5.yaml"
+    "./config/percentages/foot_10.yaml"
+    "./config/percentages/foot_20.yaml"
+    "./config/percentages/foot_50.yaml"
+    "./config/percentages/jaw_5.yaml"
+    "./config/percentages/jaw_10.yaml"
+    "./config/percentages/jaw_20.yaml"
+    "./config/percentages/jaw_50.yaml"
 )
 
 # Log file with timestamp
