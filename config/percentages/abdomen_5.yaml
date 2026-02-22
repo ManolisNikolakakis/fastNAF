@@ -38,7 +38,7 @@ train:
 log:
   i_eval: 100  # Epoch for evaluation
   i_save: 500  # Epoch for saving
-prior_path: "./src/utils/asd_result_abdomen.pkl"
+prior_path: "./src/utils/asd_abdomen_5.pkl"
 wandb: True
 prior_loss: True
 rho_coordinate: False
