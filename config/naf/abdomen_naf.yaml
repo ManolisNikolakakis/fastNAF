@@ -1,8 +1,8 @@
 exp:
-  expname: chest_naf_10
+  expname: naf_abdomen_100
   expdir: ./logs/
-  datadir: ./data/chest_50.pickle
-  projection_percentage: 10
+  datadir: ./data/abdomen_50.pickle
+  projection_percentage: 100
 network:
   net_type: mlp
   num_layers: 4
