@@ -22,11 +22,11 @@ render:
   n_samples: 320
   n_fine: 0
   perturb: True
-  raw_noise_std: 0.
+  raw_noise_std: 0.1
   netchunk: 409600
   method: 'nearest'
   use_anatomy_sampling: False
-  coord_noise_std: 0.01 
+  coord_noise_std: 0.25 
 train:
   epoch: 3000
   n_batch: 1
