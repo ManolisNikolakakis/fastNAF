@@ -28,31 +28,8 @@ def calc_tv_loss(loss, x, k):
     loss["loss_tv"] = tv * k
     return loss
 
-def calc_prior_regularization_loss(loss, neural_volume, prior_recon, weight, anatomy_mask=None, n_samples=8192):
-    """Calculate MSE regularization loss between neural volume and FDK reconstruction."""
-    
-    if n_samples is not None and n_samples > 0:
-        total_voxels = neural_volume.numel()
-        n_samples = min(n_samples, total_voxels)
-        indices = torch.randperm(total_voxels, device=neural_volume.device)[:n_samples]
-        neural_sample = neural_volume.flatten()[indices]
-        prior_sample = prior_recon.flatten()[indices]
-
-        anatomy_mask=None
-        
-        if anatomy_mask is not None:
-            mask_sample = anatomy_mask.flatten()[indices]
-            diff_squared = (neural_sample - prior_sample) ** 2 * mask_sample
-            prior_reg_loss = diff_squared.sum() / (mask_sample.sum() + 1e-8)
-        else:
-            prior_reg_loss = torch.mean((neural_sample - prior_sample) ** 2)
-    else:
-        if anatomy_mask is not None:
-            diff_squared = (neural_volume - prior_recon) ** 2 * anatomy_mask
-            prior_reg_loss = diff_squared.sum() / (anatomy_mask.sum() + 1e-8)
-        else:
-            prior_reg_loss = torch.mean((neural_volume - prior_recon) ** 2)
-
+def calc_prior_regularization_loss(loss, neural_samples, prior_samples, weight):
+    prior_reg_loss = torch.mean((neural_samples - prior_samples) ** 2)
     loss["loss"] += prior_reg_loss * weight
     loss["loss_prior_reg"] = prior_reg_loss * weight
     return loss

@@ -22,11 +22,11 @@ render:
   n_samples: 576
   n_fine: 0
   perturb: True
-  raw_noise_std: 0.1
+  raw_noise_std: 0.0
   netchunk: 409600
   method: 'nearest'
   use_anatomy_sampling: False
-  coord_noise_std: 0.25 
+  coord_noise_std: 0.0
 train:
   epoch: 3000
   n_batch: 1
@@ -38,7 +38,7 @@ train:
 log:
   i_eval: 100  # Epoch for evaluation
   i_save: 500  # Epoch for saving
-prior_path: "./src/utils/asd_abdomen_50.pkl"
+prior_path: "./src/utils/cgls_abdomen_50.pkl"
 wandb: True
 prior_loss: True
 rho_coordinate: False

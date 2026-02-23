@@ -2,7 +2,7 @@ exp:
   expname: jaw_renaf_20
   expdir: ./logs/
   datadir: ./data/jaw_50.pickle
-  projection_percentage: 20
+  projection_percentage: 40
 network:
   net_type: mlp
   num_layers: 4
@@ -36,7 +36,7 @@ train:
   lrate_step: 1500
   resume: False
 log:
-  i_eval: 10  # Epoch for evaluation
+  i_eval: 100  # Epoch for evaluation
   i_save: 500  # Epoch for saving
 prior_path: "./src/utils/asd_jaw_20.pkl"
 wandb: True

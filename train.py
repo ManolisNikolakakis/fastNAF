@@ -85,15 +85,15 @@ class BasicTrainer(Trainer):
             rendering_weight = 1.0 - prior_weight
             calc_mse_loss(loss, projs, projs_pred, rendering_weight)
             if idx_epoch < decay_epochs:
-                print(f"Epoch {idx_epoch}: Using prior regularization with weight {prior_weight:.4f}")
-                neural_volume = run_network(
-                    self.eval_dset.voxels,
-                    self.net_fine if self.net_fine is not None else self.net,
-                    self.netchunk,
-                    self.conf["render"]["method"],
-                    prior_recon
-                ).squeeze()
-                calc_prior_regularization_loss(loss, neural_volume, prior_recon, prior_weight, anatomy_mask=self.anatomy_mask)
+                net = self.net_fine if self.net_fine is not None else self.net
+                n_samples = 8192
+                voxels_flat = self.eval_dset.voxels.reshape(-1, 3)
+                indices = torch.randint(0, voxels_flat.shape[0], (n_samples,), device=voxels_flat.device)
+                sampled_voxels = voxels_flat[indices]
+                sampled_prior = prior_recon.flatten()[indices]
+                neural_samples = run_network(sampled_voxels, net, self.netchunk,
+                                            self.conf["render"]["method"], prior_recon)
+                calc_prior_regularization_loss(loss, neural_samples.squeeze(), sampled_prior, prior_weight)
         else:
             calc_mse_loss(loss, projs, projs_pred)
 
@@ -127,17 +127,51 @@ class BasicTrainer(Trainer):
 
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
-                                prior_recon=prior_recon, attn_importance_map=attn_importance_map, 
+                                prior_recon=prior_recon, attn_importance_map=attn_importance_map,
                                 **render_conf)["acc"])
-        
+
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
 
         # Evaluate density
         image = self.eval_dset.image
-        image_pred = run_network(self.eval_dset.voxels, self.net_fine if self.net_fine is not None else self.net, 
-                            self.netchunk, self.conf["render"]["method"], prior_recon,
-                            coord_noise_std=0.0)
-        image_pred = image_pred.squeeze()
+        net = self.net_fine if self.net_fine is not None else self.net
+
+        n_voxels_total = int(np.prod(self.eval_dset.geo.nVoxel))
+        if n_voxels_total > 40_000_000:
+            # Offload large tensors to CPU to free GPU memory for eval
+            torch.cuda.empty_cache()
+            prior_recon_device = prior_recon.device if prior_recon is not None else None
+            if prior_recon is not None:
+                prior_recon = prior_recon.cpu()
+            self.eval_dset.image = self.eval_dset.image.cpu()
+            self.eval_dset.voxels = self.eval_dset.voxels.cpu()
+
+            #import pdb; pdb.set_trace()
+            voxels_flat = self.eval_dset.voxels.reshape(-1, 3)
+            image_pred_list = []
+            batch_size = 500_000
+
+            for i in range(0, voxels_flat.shape[0], batch_size):
+                batch = voxels_flat[i:i+batch_size].cuda()
+                pred = run_network(batch, net, self.netchunk, self.conf["render"]["method"],
+                                   prior_recon.cuda() if prior_recon is not None else None,
+                                   coord_noise_std=0.0)
+                image_pred_list.append(pred.squeeze().cpu())
+
+            image_pred = torch.cat(image_pred_list, 0).reshape(self.eval_dset.image.shape)
+
+            # Restore tensors back to GPU
+            if prior_recon is not None:
+                prior_recon = prior_recon.to(prior_recon_device)
+            image = image.cuda()
+            image_pred = image_pred.cuda()
+            self.eval_dset.image = self.eval_dset.image.cuda()
+            self.eval_dset.voxels = self.eval_dset.voxels.cuda()
+        else:
+            image_pred = run_network(self.eval_dset.voxels, net, self.netchunk,
+                                     self.conf["render"]["method"], prior_recon,
+                                     coord_noise_std=0.0).squeeze()
+
         loss = {
             "proj_mse": get_mse(projs_pred, projs),
             "proj_psnr": get_psnr(projs_pred, projs),
@@ -170,7 +204,7 @@ class BasicTrainer(Trainer):
                 "eval/density_comparison": wandb.Image(cast_to_image(show_density), caption="Top: GT, Bottom: Pred"),
                 "eval/projection_comparison": wandb.Image(cast_to_image(show_proj), caption="Left: GT, Right: Pred")
             }, step=self.global_step)
-            
+
         # Save
         eval_save_dir = osp.join(self.evaldir, f"epoch_{idx_epoch:05d}")
         os.makedirs(eval_save_dir, exist_ok=True)
@@ -178,8 +212,8 @@ class BasicTrainer(Trainer):
         np.save(osp.join(eval_save_dir, "image_gt.npy"), image.cpu().detach().numpy())
         iio.imwrite(osp.join(eval_save_dir, "slice_show_row1_gt_row2_pred.png"), (cast_to_image(show_density)*255).astype(np.uint8))
         iio.imwrite(osp.join(eval_save_dir, "proj_show_left_gt_right_pred.png"), (cast_to_image(show_proj)*255).astype(np.uint8))
-        with open(osp.join(eval_save_dir, "stats.txt"), "w") as f: 
-            for key, value in loss.items(): 
+        with open(osp.join(eval_save_dir, "stats.txt"), "w") as f:
+            for key, value in loss.items():
                 f.write("%s: %f\n" % (key, value.item()))
 
         return loss
@@ -193,6 +227,5 @@ total_time = (time.time() - start_time)/3600
 print(f"\n{'='*50}")
 print(f"Training completed in {total_time:.2f}h")
 print(f"{'='*50}")
-
 
 wandb.finish()
