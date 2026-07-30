@@ -9,6 +9,23 @@ import imageio.v2 as iio
 import time
 
 
+def downsample_volume(geo, factor=2):
+    """Create a downsampled geometry."""
+    geo_low = tigre.geometry()
+    geo_low.DSD = geo.DSD
+    geo_low.DSO = geo.DSO
+    geo_low.nDetector = geo.nDetector
+    geo_low.dDetector = geo.dDetector
+    geo_low.sDetector = geo.sDetector
+    geo_low.nVoxel = (geo.nVoxel // factor).astype(int)
+    geo_low.dVoxel = geo.dVoxel * factor
+    geo_low.sVoxel = geo_low.nVoxel * geo_low.dVoxel
+    geo_low.offOrigin = geo.offOrigin
+    geo_low.offDetector = geo.offDetector
+    geo_low.mode = geo.mode
+    geo_low.accuracy = geo.accuracy
+    return geo_low
+
 def load_data(data_path, data_type):
     """Load data based on type: pickle, radiographs, or sinogram"""
     if data_type == "pickle":
@@ -109,11 +126,11 @@ def reconstruct(projections, geo, angles, method):
         result = algs.sart(projections, geo, angles, niter=200, blocksize=10, lmbda=0.5)
     
     elif method == "cgls":
-        result = algs.cgls(projections, geo, angles, niter=50)
+        result = algs.cgls(projections, geo, angles, niter=100)
     
     elif method == "asd_pocs":
-        result = algs.asd_pocs(projections, geo, angles, niter=50, alpha=0.002, 
-                            epsilon=1e-6, ng=25, delta=-0.005, blocksize=20)
+        result = algs.asd_pocs(projections, geo, angles, niter=30, alpha=0.001, 
+                            epsilon=1e-4, ng=20, delta=-0.005, blocksize=20)
     
     else:
         raise ValueError(f"Unknown method: {method}")
@@ -200,7 +217,19 @@ def main():
         projections, angles = apply_subset(projections, angles, args.subset)
     
     print(f"Performing {args.method.upper()} reconstruction...")
-    reconstruction = reconstruct(projections, geo, angles, args.method)
+    n_voxels_total = int(np.prod(geo.nVoxel)) if geo is not None else 0
+    if n_voxels_total > 40_000_000:
+        from scipy.ndimage import zoom
+        print(f"Large volume detected ({geo.nVoxel}), downsampling for reconstruction...")
+        geo_low = downsample_volume(geo, factor=1)
+        print(f"Reconstructing at: {geo_low.nVoxel}")
+        reconstruction = reconstruct(projections, geo_low, angles, args.method)
+        # Upsample back to original resolution
+        zoom_factors = geo.nVoxel / geo_low.nVoxel
+        print(f"Upsampling back to: {geo.nVoxel}")
+        reconstruction = zoom(reconstruction, zoom_factors, order=1)
+    else:
+        reconstruction = reconstruct(projections, geo, angles, args.method)
 
     print(f"Raw reconstruction - Min: {reconstruction.min():.6f}, Max: {reconstruction.max():.6f}, Mean: {reconstruction.mean():.6f}")
 
