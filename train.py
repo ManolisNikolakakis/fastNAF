@@ -56,16 +56,11 @@ class BasicTrainer(Trainer):
         rays = data["rays"].reshape(-1, 8)
         projs = data["projs"].reshape(-1)
         prior_recon = None
-        attn_importance_map = None
         if "prior_recon" in data:
             prior_recon = data.get("prior_recon", None).squeeze()
-        if "attn_importance_map" in data:
-            attn_importance_map = data.get("attn_importance_map", None).squeeze()
         ret = render(
             rays, self.net, self.net_fine,
             prior_recon=prior_recon,
-            attn_importance_map=attn_importance_map,
-            use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
             n_samples=self.conf["render"]["n_samples"],
             n_fine=self.conf["render"]["n_fine"],
             perturb=self.conf["render"]["perturb"],
@@ -119,7 +114,6 @@ class BasicTrainer(Trainer):
         projs = self.eval_dset.projs[select_ind]
         rays = self.eval_dset.rays[select_ind].reshape(-1, 8)
         prior_recon = self.eval_dset.prior_recon
-        attn_importance_map = self.eval_dset.attn_importance_map
         H, W = projs.shape
         projs_pred = []
 
@@ -127,7 +121,7 @@ class BasicTrainer(Trainer):
 
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
-                                prior_recon=prior_recon, attn_importance_map=attn_importance_map,
+                                prior_recon=prior_recon,
                                 **render_conf)["acc"])
 
         projs_pred = torch.cat(projs_pred, 0).reshape(H, W)
@@ -210,8 +204,8 @@ class BasicTrainer(Trainer):
         os.makedirs(eval_save_dir, exist_ok=True)
         np.save(osp.join(eval_save_dir, "image_pred.npy"), image_pred.cpu().detach().numpy())
         np.save(osp.join(eval_save_dir, "image_gt.npy"), image.cpu().detach().numpy())
-        iio.imwrite(osp.join(eval_save_dir, "slice_show_row1_gt_row2_pred.png"), (cast_to_image(show_density)*255).astype(np.uint8))
-        iio.imwrite(osp.join(eval_save_dir, "proj_show_left_gt_right_pred.png"), (cast_to_image(show_proj)*255).astype(np.uint8))
+        iio.imwrite(osp.join(eval_save_dir, "slice_show_row1_gt_row2_pred.png"), (cast_to_image(show_density)*255).astype(np.uint8).squeeze(-1))
+        iio.imwrite(osp.join(eval_save_dir, "proj_show_left_gt_right_pred.png"), (cast_to_image(show_proj)*255).astype(np.uint8).squeeze(-1))
         with open(osp.join(eval_save_dir, "stats.txt"), "w") as f:
             for key, value in loss.items():
                 f.write("%s: %f\n" % (key, value.item()))

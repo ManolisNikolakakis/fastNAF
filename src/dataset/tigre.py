@@ -3,7 +3,7 @@ import pickle
 import os
 import sys
 import numpy as np
-from src.utils.anatomy_awareness import get_anatomy_importance_map
+from src.utils.anatomy_awareness import get_anatomy_importance_map, project_importance_to_views
 from torch.utils.data import DataLoader, Dataset
 
 
@@ -57,7 +57,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False, bound=None):
         super().__init__()
         with open(path, "rb") as handle:
             data = pickle.load(handle)
@@ -126,7 +126,7 @@ class TIGREDataset(Dataset):
             )
 
         self.prior_recon = None
-        self.attn_importance_map = None
+        self.ray_importance = None
 
         # Load prior data only if needed by either feature
         if prior_path:
@@ -136,12 +136,13 @@ class TIGREDataset(Dataset):
                 # Smooth the prior to make it a softer constraint
                 #from scipy.ndimage import gaussian_filter
                 #prior_data = gaussian_filter(prior_data, sigma=1.0)  # Try 1.0, 1.5, 2.0
-                
+
                 prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
                 self.prior_recon = torch.tensor(prior_normalized, dtype=torch.float32, device=device)
-            if use_anatomy_sampling:
-                attn_importance_map = get_anatomy_importance_map(prior_data)
-                self.attn_importance_map = torch.tensor(attn_importance_map, dtype=torch.float32, device=device)
+            if use_anatomy_sampling and type == "train":
+                importance_map_3d = get_anatomy_importance_map(prior_data)
+                importance_map_3d = torch.tensor(importance_map_3d, dtype=torch.float32, device=device)
+                self.ray_importance = project_importance_to_views(importance_map_3d, self.rays, bound)
             print(f"Loaded prior data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
             print("No prior path provided or features disabled - using default sampling")
@@ -153,9 +154,16 @@ class TIGREDataset(Dataset):
         if self.type == "train":
             projs_valid = (self.projs[index] > 0).flatten()
             coords_valid = self.coords[projs_valid]
-            select_inds = np.random.choice(
-                coords_valid.shape[0], size=[self.n_rays], replace=False
-            )
+
+            if self.ray_importance is not None:
+                probs = self.ray_importance[index].flatten()[projs_valid] + 1e-5
+                probs = probs / probs.sum()
+                select_inds = torch.multinomial(probs, self.n_rays, replacement=False)
+            else:
+                select_inds = np.random.choice(
+                    coords_valid.shape[0], size=[self.n_rays], replace=False
+                )
+
             select_coords = coords_valid[select_inds].long()
             rays = self.rays[index, select_coords[:, 0], select_coords[:, 1]]
             projs = self.projs[index, select_coords[:, 0], select_coords[:, 1]]
@@ -166,9 +174,6 @@ class TIGREDataset(Dataset):
             if self.prior_recon is not None:
                 out["prior_recon"] = self.prior_recon
 
-            if self.attn_importance_map is not None:
-                out["attn_importance_map"] = self.attn_importance_map
-
         elif self.type == "val":
             rays = self.rays[index]
             projs = self.projs[index]
@@ -178,9 +183,6 @@ class TIGREDataset(Dataset):
             }
             if self.prior_recon is not None:
                 out["prior_recon"] = self.prior_recon
-
-            if self.attn_importance_map is not None:
-                out["attn_importance_map"] = self.attn_importance_map
 
         return out
 

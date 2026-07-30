@@ -1,6 +1,9 @@
 import numpy as np
+import torch
 from scipy.ndimage import gaussian_filter, sobel
 import matplotlib.pyplot as plt
+
+from src.utils.attn_init import get_attenuation_value
 
 # # HU threshold ranges for different tissues
 # HU_THRESHOLDS = {
@@ -59,14 +62,14 @@ def get_anatomy_importance_map(volume):
     importance_map = np.zeros_like(volume, dtype=np.float32)
     
     # Multi-scale gradient analysis for different anatomical structures
-    # Fine scale: vessels, small structures (sigma=0.5, kernel effectively ~3px)
-    volume_fine = gaussian_filter(volume, sigma=0.5)
+    # Fine scale: vessels, small structures
+    volume_fine = volume
     grad_x_fine = sobel(volume_fine, axis=0)
     grad_y_fine = sobel(volume_fine, axis=1)
     grad_z_fine = sobel(volume_fine, axis=2)
     fine_magnitude = np.sqrt(grad_x_fine**2 + grad_y_fine**2 + grad_z_fine**2)
 
-    # Coarse scale: organ boundaries (sigma=1.5, kernel effectively ~7px)
+    # Coarse scale: organ boundaries (smoothed before differentiating, sigma=1.5)
     volume_coarse = gaussian_filter(volume, sigma=1.5)
     grad_x_coarse = sobel(volume_coarse, axis=0)
     grad_y_coarse = sobel(volume_coarse, axis=1)
@@ -76,6 +79,14 @@ def get_anatomy_importance_map(volume):
     # Combine with different importance weights
     # Fine structures get higher priority for detail preservation
     combined_gradients = 0.7 * fine_magnitude + 0.3 * coarse_magnitude
+
+    border = 3
+    combined_gradients[:border, :, :] = 0
+    combined_gradients[-border:, :, :] = 0
+    combined_gradients[:, :border, :] = 0
+    combined_gradients[:, -border:, :] = 0
+    combined_gradients[:, :, :border] = 0
+    combined_gradients[:, :, -border:] = 0
 
     # Multi-threshold approach instead of single threshold
     # Use percentiles to adapt to each volume's gradient distribution
@@ -99,5 +110,48 @@ def get_anatomy_importance_map(volume):
     # Final normalization to [0,1]
     importance_map = (importance_map - importance_map.min()) / \
                     (importance_map.max() - importance_map.min() + 1e-8)
+    
+    save_visualization(volume, importance_map)
 
     return importance_map
+
+
+def project_importance_to_views(importance_map, rays, bound, n_depth_samples=32, grid_size=128):
+    """Forward-project a 3D importance volume into a per-view 2D pixel importance
+    map by marching each ray and averaging the interpolated importance along it.
+
+    Rays are marched on a coarse grid_size x grid_size subsample of the detector
+    (importance varies smoothly across neighboring rays) and upsampled back to
+    full detector resolution, since marching every pixel of a large detector at
+    full resolution is prohibitively slow/memory-heavy.
+
+    rays: [n_views, H, W, 8] tensor (rays_o[3], rays_d[3], near[1], far[1])
+    Returns: [n_views, H, W] tensor of per-pixel importance.
+    """
+    bound_eps = bound - 1e-6
+    device = rays.device
+    t_vals = torch.linspace(0., 1., steps=n_depth_samples, device=device)
+    H, W = rays.shape[1], rays.shape[2]
+    stride_h = max(1, H // grid_size)
+    stride_w = max(1, W // grid_size)
+
+    views = []
+    for view_rays in rays:
+        coarse_rays = view_rays[::stride_h, ::stride_w]
+        rays_o, rays_d = coarse_rays[..., :3], coarse_rays[..., 3:6]
+        near, far = coarse_rays[..., 6:7], coarse_rays[..., 7:8]
+        z_vals = near * (1. - t_vals) + far * t_vals  # [h, w, n_depth_samples]
+        pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., None]
+        pts = pts.clamp(-bound_eps, bound_eps)
+        coords = ((pts + bound) / (2 * bound)).reshape(-1, 3)
+
+        values = get_attenuation_value(coords, importance_map, method='trilinear')
+        h, w = coarse_rays.shape[:2]
+        coarse_importance = values.reshape(h, w, n_depth_samples).mean(dim=-1)
+
+        full_importance = torch.nn.functional.interpolate(
+            coarse_importance[None, None], size=(H, W), mode='bilinear', align_corners=True
+        )[0, 0]
+        views.append(full_importance)
+
+    return torch.stack(views, dim=0)

@@ -41,7 +41,8 @@ class Trainer:
             device,
             cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
-            cfg.get("render", {}).get("use_anatomy_sampling", False)
+            cfg.get("render", {}).get("use_anatomy_sampling", False),
+            cfg["network"]["bound"]
         )
 
         # Projection percentages
@@ -51,8 +52,10 @@ class Trainer:
         indices = torch.linspace(0, num_proj - 1, subset, dtype=torch.long)
         train_dset.projs = train_dset.projs[indices]
         train_dset.rays = train_dset.rays[indices]
+        if train_dset.ray_importance is not None:
+            train_dset.ray_importance = train_dset.ray_importance[indices]
         print(f"[Projection Percentage] Using {subset}/{num_proj} projections ({proj_percent}%) for training.")
-      
+
         self.eval_dset = Dataset(
             cfg["exp"]["datadir"],
             cfg["train"]["n_rays"],
@@ -60,7 +63,8 @@ class Trainer:
             device,
             cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
-            cfg.get("render", {}).get("use_anatomy_sampling", False)
+            cfg.get("render", {}).get("use_anatomy_sampling", False),
+            cfg["network"]["bound"]
             ) if self.i_eval > 0 else None
 
         self.train_dloader = torch.utils.data.DataLoader(train_dset, batch_size=cfg["train"]["n_batch"])
