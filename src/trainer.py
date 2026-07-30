@@ -108,6 +108,8 @@ class Trainer:
             self.net.load_state_dict(ckpt["network"])
             if self.n_fine > 0:
                 self.net_fine.load_state_dict(ckpt["network_fine"])
+            if "lr_scheduler" in ckpt:
+                self.lr_scheduler.load_state_dict(ckpt["lr_scheduler"])
 
         # Summary writer
         self.writer = SummaryWriter(self.expdir)
@@ -161,6 +163,7 @@ class Trainer:
                         "network": self.net.state_dict(),
                         "network_fine": self.net_fine.state_dict() if self.n_fine > 0 else None,
                         "optimizer": self.optimizer.state_dict(),
+                        "lr_scheduler": self.lr_scheduler.state_dict(),
                     },
                     self.ckptdir,
                 )
