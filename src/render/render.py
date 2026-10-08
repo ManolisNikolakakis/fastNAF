@@ -3,28 +3,26 @@ import torch.nn as nn
 from src.utils.attn_init import get_attenuation_value
 
 def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
-          prior_recon=None, attn_importance_map=None, method='nearest', use_anatomy_sampling=False,
-          coord_noise_std=0.0):
+          prior_recon=None, method='nearest', use_anatomy_sampling=False,
+          coord_noise_std=0.0, anatomy=None, uniform_frac=0.3):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
-    if use_anatomy_sampling and attn_importance_map is not None:
-        z_vals = importance_based_sampling(rays_o, rays_d, near, far, n_samples,
-                                        attn_importance_map, net.bound, n_rays, device=near.device)
+    if use_anatomy_sampling and anatomy is not None:
+        z_vals = anatomy_sampling(rays_o, rays_d, near, far, n_samples, anatomy, uniform_frac, perturb)
     else:
         t_vals = torch.linspace(0., 1., steps=n_samples, device=near.device)
         z_vals = near * (1. - t_vals) + far * (t_vals)
+        z_vals = z_vals.expand([n_rays, n_samples])
 
-    z_vals = z_vals.expand([n_rays, n_samples])
-
-    if perturb:
-        # get intervals between samples
-        mids = .5 * (z_vals[..., 1:] + z_vals[..., :-1])
-        upper = torch.cat([mids, z_vals[..., -1:]], -1)
-        lower = torch.cat([z_vals[..., :1], mids], -1)
-        # stratified samples in those intervals
-        t_rand = torch.rand(z_vals.shape, device=lower.device)
-        z_vals = lower + (upper - lower) * t_rand
+        if perturb:
+            # get intervals between samples
+            mids = .5 * (z_vals[..., 1:] + z_vals[..., :-1])
+            upper = torch.cat([mids, z_vals[..., -1:]], -1)
+            lower = torch.cat([z_vals[..., :1], mids], -1)
+            # stratified samples in those intervals
+            t_rand = torch.rand(z_vals.shape, device=lower.device)
+            z_vals = lower + (upper - lower) * t_rand
 
     pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]  # [n_rays, n_samples, 3]
     bound = net.bound - 1e-6
@@ -162,38 +160,27 @@ def sample_pdf(bins, weights, N_samples, det=False):
     return samples
 
 
-def importance_based_sampling(rays_o, rays_d, near, far, n_samples, importance_map, bound, n_rays, device):
-    bound = bound - 1e-6
+def anatomy_sampling(rays_o, rays_d, near, far, n_samples, anatomy, uniform_frac, perturb, n_coarse=64):
+    """Training-only: stratified samples over [near, far] plus inverse-CDF samples from the
+    prior field F, restricted to the span of each ray inside the body mask M."""
+    field, origin, half = anatomy  # field: [1, 2(F, M), D, H, W]; origin/half: voxel-centre box in world units
+    n_rays, device = rays_o.shape[0], rays_o.device
+    n_uni = int(round(n_samples * uniform_frac))
 
-    # Base uniform stratified sampling (50% of samples)
-    base_samples = int(n_samples * 0.5)
-    t_vals_uniform = torch.linspace(0., 1., steps=base_samples, device=device)
-    z_vals_uniform = near * (1. - t_vals_uniform) + far * t_vals_uniform
-    z_vals_uniform = z_vals_uniform.expand([n_rays, base_samples])
+    # Stratified samples over the full bounding box
+    t = torch.rand(n_rays, n_uni, device=device) if perturb else torch.full((n_rays, n_uni), .5, device=device)
+    z_uni = near + (far - near) * (torch.arange(n_uni, device=device) + t) / n_uni
 
-    # Extra importance-based samples (50% of samples)
-    extra_samples = n_samples - base_samples
-    t_vals_extra = torch.linspace(0., 1., steps=extra_samples, device=device)
-    z_vals_extra = near * (1. - t_vals_extra) + far * t_vals_extra
-    z_vals_extra = z_vals_extra.expand([n_rays, extra_samples])
+    # Evaluate F and M at n_coarse bin centres (grid_sample wants (z, y, x) for a [D, H, W] volume indexed [x, y, z])
+    edges = near + (far - near) * torch.linspace(0., 1., n_coarse + 1, device=device)
+    mids = .5 * (edges[:, 1:] + edges[:, :-1])
+    pts = rays_o[:, None] + rays_d[:, None] * mids[..., None]
+    grid = ((pts - origin) / half)[..., [2, 1, 0]]
+    imp, mask = torch.nn.functional.grid_sample(field, grid[None, None], align_corners=True)[0, :, 0]
 
-    # Get importance for extra samples
-    pts_extra = rays_o[..., None, :] + rays_d[..., None, :] * z_vals_extra[..., :, None]
-    pts_extra = pts_extra.clamp(-bound, bound)
-    pts_extra_flat = torch.reshape(pts_extra, [-1, pts_extra.shape[-1]])
-    coords_extra = (pts_extra_flat + bound) / (2 * bound)
+    # Clip to the first..last bin inside M (keeps interior air such as lungs); rays missing M fall back to the box
+    inside = (mask > .5).int()
+    span = inside.cummax(-1).values & inside.flip(-1).cummax(-1).values.flip(-1)
+    z_imp = sample_pdf(edges, imp * span, n_samples - n_uni, det=not perturb)
 
-    importance_flat = get_attenuation_value(coords_extra, importance_map, method='trilinear')
-    importance_extra = importance_flat.reshape([n_rays, extra_samples])
-
-    # Sample based on importance
-    importance_extra = importance_extra + 1e-5
-    probs = importance_extra / torch.sum(importance_extra, dim=-1, keepdim=True)
-    indices = torch.multinomial(probs, extra_samples, replacement=False)
-    z_vals_importance = torch.gather(z_vals_extra, -1, indices)
-
-    # Combine and sort
-    z_vals_combined = torch.cat([z_vals_uniform, z_vals_importance], dim=-1)
-    z_vals = torch.sort(z_vals_combined, dim=-1)[0]
-
-    return z_vals
+    return torch.sort(torch.cat([z_uni, z_imp.detach()], -1), -1)[0]

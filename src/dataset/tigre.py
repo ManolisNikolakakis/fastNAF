@@ -3,7 +3,8 @@ import pickle
 import os
 import sys
 import numpy as np
-from src.utils.anatomy_awareness import get_anatomy_importance_map, project_importance_to_views
+import torch.nn.functional as F
+from scipy.ndimage import gaussian_filter, sobel, binary_dilation
 from torch.utils.data import DataLoader, Dataset
 
 
@@ -57,7 +58,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False, bound=None):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
         super().__init__()
         with open(path, "rb") as handle:
             data = pickle.load(handle)
@@ -126,7 +127,7 @@ class TIGREDataset(Dataset):
             )
 
         self.prior_recon = None
-        self.ray_importance = None
+        self.anatomy = None
 
         # Load prior data only if needed by either feature
         if prior_path:
@@ -140,9 +141,14 @@ class TIGREDataset(Dataset):
                 prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
                 self.prior_recon = torch.tensor(prior_normalized, dtype=torch.float32, device=device)
             if use_anatomy_sampling and type == "train":
-                importance_map_3d = get_anatomy_importance_map(prior_data)
-                importance_map_3d = torch.tensor(importance_map_3d, dtype=torch.float32, device=device)
-                self.ray_importance = project_importance_to_views(importance_map_3d, self.rays, bound)
+                # Sampling field F (density + edges) and dilated body mask M from the blurred prior
+                V = gaussian_filter(prior_normalized, sigma=1.0)
+                G = np.sqrt(sum(sobel(V, axis=a) ** 2 for a in range(3)))
+                imp = 0.3 * V / V.mean() + 0.7 * G / G.mean() + 1e-3
+                M = binary_dilation(V > 0.1, iterations=3)
+                field = torch.tensor(np.stack([imp, M]), dtype=torch.float32, device=device)[None]
+                half = self.geo.sVoxel / 2 - self.geo.dVoxel / 2
+                self.anatomy = tuple([field] + [torch.tensor(x, dtype=torch.float32, device=device) for x in (self.geo.offOrigin, half)])
             print(f"Loaded prior data - rho_coordinate: {use_rho_coordinate}, anatomy_sampling: {use_anatomy_sampling}")
         else:
             print("No prior path provided or features disabled - using default sampling")
@@ -155,9 +161,13 @@ class TIGREDataset(Dataset):
             projs_valid = (self.projs[index] > 0).flatten()
             coords_valid = self.coords[projs_valid]
 
-            if self.ray_importance is not None:
-                probs = self.ray_importance[index].flatten()[projs_valid] + 1e-5
-                probs = probs / probs.sum()
+            if self.anatomy is not None:
+                # Ray mixture: 0.5 uniform + 0.5 projection-edge magnitude
+                kx = torch.tensor([[-1., 0., 1.], [-2., 0., 2.], [-1., 0., 1.]], device=self.projs.device)
+                kernels = torch.stack([kx, kx.T])[:, None]
+                g = F.conv2d(self.projs[index][None, None], kernels, padding=1)[0].norm(dim=0)
+                g = g.flatten()[projs_valid]
+                probs = 0.5 / g.numel() + 0.5 * g / (g.sum() + 1e-8)
                 select_inds = torch.multinomial(probs, self.n_rays, replacement=False)
             else:
                 select_inds = np.random.choice(

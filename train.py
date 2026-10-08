@@ -67,7 +67,10 @@ class BasicTrainer(Trainer):
             netchunk=self.conf["render"]["netchunk"],
             raw_noise_std=self.conf["render"]["raw_noise_std"],
             coord_noise_std=self.conf["render"]["coord_noise_std"],
-            method=self.conf["render"]["method"]
+            method=self.conf["render"]["method"],
+            use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
+            anatomy=self.anatomy,
+            uniform_frac=self.conf["render"].get("uniform_frac", 0.3)
         )
         projs_pred = ret["acc"]
 
