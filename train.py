@@ -15,29 +15,45 @@ from src.loss import calc_mse_loss, calc_prior_regularization_loss
 from src.utils import get_psnr, get_mse, get_psnr_3d, get_ssim_3d, cast_to_image
 import time
 
-# Reproducibility
-seed = 42
-torch.manual_seed(seed)
-torch.cuda.manual_seed_all(seed)
-np.random.seed(seed)
-torch.backends.cudnn.deterministic = True
-
-
 def config_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="./config/abdomen_50.yaml",
                         help="configs file path")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="global seed (default 42); if given, _s<seed> is appended to expname")
+    parser.add_argument("--resume", action="store_true",
+                        help="resume from <expdir>/<expname>/ckpt.tar (overrides train.resume)")
     return parser
 
 parser = config_parser()
 args = parser.parse_args()
 
 cfg = load_config(args.config)
+
+# Reproducibility (default seed 42, as in all earlier runs)
+seed = 42 if args.seed is None else args.seed
+if args.seed is not None:
+    cfg["exp"]["expname"] += f"_s{seed}"
+torch.manual_seed(seed)
+torch.cuda.manual_seed_all(seed)
+np.random.seed(seed)
+torch.backends.cudnn.deterministic = True
+
+if args.resume:
+    cfg["train"]["resume"] = True
+
+# Keep Windows awake while training: on 2026-11-02 two runs were killed when the
+# laptop entered Modern Standby on idle timeout. Cleared automatically on exit.
+if os.name == "nt":
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+    ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+
 if cfg['wandb']==True:
     current_date = datetime.now().strftime("%m%d%Y")
     wandb.init(
         project=f"fastNAF_{current_date}",
-        name=cfg['exp']['expname'],
+        name=cfg['exp']['expname'] + ("_resume" if cfg["train"]["resume"] else ""),
         config=cfg
     )
 
@@ -50,6 +66,7 @@ class BasicTrainer(Trainer):
         Basic network trainer.
         """
         super().__init__(cfg, device)
+        self.sp_diag = float(np.linalg.norm(self.eval_dset.geo.sVoxel))  # volume diagonal (world units)
         print(f"[Start] exp: {cfg['exp']['expname']}, net: Basic network")
 
     def compute_loss(self, data, global_step, idx_epoch):
@@ -58,6 +75,14 @@ class BasicTrainer(Trainer):
         prior_recon = None
         if "prior_recon" in data:
             prior_recon = data.get("prior_recon", None).squeeze()
+
+        # Stochastic preconditioning (Ling et al. 2025): jitter render queries with sigma decaying
+        # exponentially from sp_alpha0 * volume diagonal to 1% of that at sp_decay_epochs, then 0.
+        sp_sigma = 0.0
+        sp_alpha0 = self.conf.get("sp_alpha0", 0.0)
+        if sp_alpha0 > 0 and idx_epoch < self.conf["sp_decay_epochs"]:
+            sp_sigma = sp_alpha0 * self.sp_diag * 0.01 ** (idx_epoch / self.conf["sp_decay_epochs"])
+
         ret = render(
             rays, self.net, self.net_fine,
             prior_recon=prior_recon,
@@ -70,7 +95,9 @@ class BasicTrainer(Trainer):
             method=self.conf["render"]["method"],
             use_anatomy_sampling=self.conf["render"].get("use_anatomy_sampling", False),
             anatomy=self.anatomy,
-            uniform_frac=self.conf["render"].get("uniform_frac", 0.3)
+            uniform_frac=self.conf["render"].get("uniform_frac", 0.3),
+            use_rho_coordinate=self.conf.get("rho_coordinate", False),
+            sp_sigma=sp_sigma
         )
         projs_pred = ret["acc"]
 
@@ -79,10 +106,18 @@ class BasicTrainer(Trainer):
         if prior_loss and prior_recon is not None:
             initial_weight = self.conf.get("prior_initial_weight", 1)
             decay_epochs = self.conf.get("prior_decay_epochs", 300)
-            prior_weight = 0.5 * initial_weight * (1 + math.cos(math.pi * idx_epoch / decay_epochs))
+            schedule = self.conf.get("prior_schedule", "cosine")
+            if schedule == "cosine":  # ReNAF: annealed to 0 at decay_epochs
+                prior_weight = 0.5 * initial_weight * (1 + math.cos(math.pi * min(idx_epoch, decay_epochs) / decay_epochs))
+                prior_active = idx_epoch < decay_epochs
+            elif schedule == "constant":  # ablation: no annealing, same weight for all of training
+                prior_weight = initial_weight
+                prior_active = True
+            else:
+                raise ValueError(f"Unknown prior_schedule {schedule}")
             rendering_weight = 1.0 - prior_weight
             calc_mse_loss(loss, projs, projs_pred, rendering_weight)
-            if idx_epoch < decay_epochs:
+            if prior_active:
                 net = self.net_fine if self.net_fine is not None else self.net
                 n_samples = 8192
                 voxels_flat = self.eval_dset.voxels.reshape(-1, 3)
@@ -90,7 +125,8 @@ class BasicTrainer(Trainer):
                 sampled_voxels = voxels_flat[indices]
                 sampled_prior = prior_recon.flatten()[indices]
                 neural_samples = run_network(sampled_voxels, net, self.netchunk,
-                                            self.conf["render"]["method"], prior_recon)
+                                            self.conf["render"]["method"], prior_recon,
+                                            use_rho_coordinate=self.conf.get("rho_coordinate", False))
                 calc_prior_regularization_loss(loss, neural_samples.squeeze(), sampled_prior, prior_weight)
         else:
             calc_mse_loss(loss, projs, projs_pred)
@@ -120,7 +156,8 @@ class BasicTrainer(Trainer):
         H, W = projs.shape
         projs_pred = []
 
-        render_conf = {**self.conf["render"], "perturb": False, "coord_noise_std": 0.0}
+        use_rho = self.conf.get("rho_coordinate", False)
+        render_conf = {**self.conf["render"], "perturb": False, "coord_noise_std": 0.0, "use_rho_coordinate": use_rho}
 
         for i in range(0, rays.shape[0], self.n_rays):
             projs_pred.append(render(rays[i:i+self.n_rays], self.net, self.net_fine,
@@ -152,7 +189,7 @@ class BasicTrainer(Trainer):
                 batch = voxels_flat[i:i+batch_size].cuda()
                 pred = run_network(batch, net, self.netchunk, self.conf["render"]["method"],
                                    prior_recon.cuda() if prior_recon is not None else None,
-                                   coord_noise_std=0.0)
+                                   coord_noise_std=0.0, use_rho_coordinate=use_rho)
                 image_pred_list.append(pred.squeeze().cpu())
 
             image_pred = torch.cat(image_pred_list, 0).reshape(self.eval_dset.image.shape)
@@ -167,7 +204,7 @@ class BasicTrainer(Trainer):
         else:
             image_pred = run_network(self.eval_dset.voxels, net, self.netchunk,
                                      self.conf["render"]["method"], prior_recon,
-                                     coord_noise_std=0.0).squeeze()
+                                     coord_noise_std=0.0, use_rho_coordinate=use_rho).squeeze()
 
         loss = {
             "proj_mse": get_mse(projs_pred, projs),

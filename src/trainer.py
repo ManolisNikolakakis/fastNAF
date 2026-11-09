@@ -11,6 +11,7 @@ from src.utils import create_anatomy_mask
 from .dataset import TIGREDataset as Dataset
 from .network import get_network
 from .encoder import get_encoder
+from .render import run_network
 
 
 class Trainer:
@@ -86,7 +87,15 @@ class Trainer:
         if self.n_fine > 0:
             self.net_fine = network(encoder, **cfg["network"]).to(device)
             grad_vars += list(self.net_fine.parameters())
-        
+
+        # Voxel-centre box (world units) used to look up the prior for rho_coordinate
+        geo = train_dset.geo
+        prior_box = tuple(torch.tensor(x, dtype=torch.float32, device=device)
+                          for x in (geo.offOrigin, geo.sVoxel / 2 - geo.dVoxel / 2))
+        for net in (self.net, self.net_fine):
+            if net is not None:
+                net.prior_box = prior_box
+
         # Optimizer
         self.optimizer = torch.optim.Adam(params=grad_vars, lr=cfg["train"]["lrate"], betas=(0.9, 0.999))
         # self.lr_scheduler = torch.optim.lr_scheduler.ExponentialLR(
@@ -107,6 +116,10 @@ class Trainer:
                 self.net_fine.load_state_dict(ckpt["network_fine"])
             if "lr_scheduler" in ckpt:
                 self.lr_scheduler.load_state_dict(ckpt["lr_scheduler"])
+            if "rng_torch" in ckpt:
+                torch.set_rng_state(ckpt["rng_torch"])
+                torch.cuda.set_rng_state_all(ckpt["rng_cuda"])
+                np.random.set_state(ckpt["rng_numpy"])
 
         # Summary writer
         self.writer = SummaryWriter(self.expdir)
@@ -119,6 +132,41 @@ class Trainer:
         json_hp = json.dumps(hp, indent=2)
         return "".join("\t" + line for line in json_hp.splitlines(True))
 
+    def warmstart(self, n_iters, n_samples=8192):
+        """NeRP-style weight warm-start: fit the network to the prior volume (voxel MSE, same
+        sampling as the prior loss) with its own Adam before projection training starts."""
+        prior = self.eval_dset.prior_recon
+        assert prior is not None, "prior_warmstart_iters needs prior_path"
+        voxels, target = self.eval_dset.voxels.reshape(-1, 3), prior.flatten()
+        use_rho = self.conf.get("rho_coordinate", False)
+        for net in (self.net, self.net_fine):
+            if net is None:
+                continue
+            opt = torch.optim.Adam(net.parameters(), lr=self.conf["train"]["lrate"], betas=(0.9, 0.999))
+            for _ in trange(n_iters, desc="warm-start"):
+                idx = torch.randint(0, voxels.shape[0], (n_samples,), device=voxels.device)
+                pred = run_network(voxels[idx], net, self.netchunk, self.conf["render"]["method"],
+                                   prior, use_rho_coordinate=use_rho).squeeze(-1)
+                loss = torch.mean((pred - target[idx]) ** 2)
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+            tqdm.write(f"[WARM-START] {n_iters} iters, final prior MSE {loss.item():.3g}")
+
+    def update_level_mask(self, idx_epoch):
+        """Coarse-to-fine hash-level masking (FACT / Neuralangelo style): start with
+        level_mask_start levels and unlock one more every level_mask_epochs epochs."""
+        n_start = self.conf.get("level_mask_start", 0)
+        if n_start <= 0:
+            return
+        enc = self.net.encoder
+        n_active = min(enc.num_levels, n_start + idx_epoch // self.conf["level_mask_epochs"])
+        mask = (torch.arange(enc.num_levels, device=enc.embeddings.device) < n_active).float()
+        mask = mask.repeat_interleave(enc.level_dim)  # encoder output is level-major [L * C]
+        for net in (self.net, self.net_fine):
+            if net is not None:
+                net.level_mask = mask
+
     def start(self):
         """
         Main loop.
@@ -129,8 +177,11 @@ class Trainer:
         pbar = tqdm(total= iter_per_epoch * self.epochs, leave=True)
         if self.epoch_start > 0:
             pbar.update(self.epoch_start*iter_per_epoch)
+        elif self.conf.get("prior_warmstart_iters", 0) > 0:
+            self.warmstart(self.conf["prior_warmstart_iters"])
 
         for idx_epoch in range(self.epoch_start, self.epochs+1):
+            self.update_level_mask(idx_epoch)
 
             # Evaluate
             if (idx_epoch % self.i_eval == 0 or idx_epoch == self.epochs) and self.i_eval > 0:
@@ -161,6 +212,9 @@ class Trainer:
                         "network_fine": self.net_fine.state_dict() if self.n_fine > 0 else None,
                         "optimizer": self.optimizer.state_dict(),
                         "lr_scheduler": self.lr_scheduler.state_dict(),
+                        "rng_torch": torch.get_rng_state(),
+                        "rng_cuda": torch.cuda.get_rng_state_all(),
+                        "rng_numpy": np.random.get_state(),
                     },
                     self.ckptdir,
                 )

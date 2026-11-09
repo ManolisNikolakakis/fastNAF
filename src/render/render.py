@@ -4,7 +4,7 @@ from src.utils.attn_init import get_attenuation_value
 
 def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_std,
           prior_recon=None, method='nearest', use_anatomy_sampling=False,
-          coord_noise_std=0.0, anatomy=None, uniform_frac=0.3):
+          coord_noise_std=0.0, anatomy=None, uniform_frac=0.3, use_rho_coordinate=False, sp_sigma=0.0):
     n_rays = rays.shape[0]
     rays_o, rays_d, near, far = rays[...,:3], rays[...,3:6], rays[...,6:7], rays[...,7:]
 
@@ -35,7 +35,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
 
     near_boundary = (torch.abs(pts) > bound * 0.95).any(dim=-1).any(dim=-1)
 
-    raw = run_network(pts, net, netchunk, method, prior_recon)
+    raw = run_network(sp_jitter(pts, sp_sigma, bound), net, netchunk, method, prior_recon, coord_noise_std, use_rho_coordinate)
     acc, weights = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     # ZERO OUT BOUNDARY RAYS in accumulation
@@ -53,7 +53,7 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
         z_vals, _ = torch.sort(torch.cat([z_vals, z_samples], -1), -1)
         pts = rays_o[..., None, :] + rays_d[..., None, :] * z_vals[..., :, None]
         pts = pts.clamp(-bound, bound)
-        raw = run_network(pts, net_fine, netchunk, method, prior_recon)
+        raw = run_network(sp_jitter(pts, sp_sigma, bound), net_fine, netchunk, method, prior_recon, coord_noise_std, use_rho_coordinate)
         acc, _ = raw2outputs(raw, z_vals, rays_d, raw_noise_std)
 
     ret = {"acc": acc, "pts":pts}
@@ -69,6 +69,15 @@ def render(rays, net, net_fine, n_samples, n_fine, perturb, netchunk, raw_noise_
     return ret
 
 
+def sp_jitter(pts, sigma, bound):
+    """Stochastic preconditioning: query the field at x + N(0, sigma^2), reflecting points
+    back into [-bound, bound] (clamping would pile samples on the boundary). sigma=0 is a no-op."""
+    if sigma <= 0.0:
+        return pts
+    u = torch.remainder(pts + sigma * torch.randn_like(pts) + bound, 4 * bound)
+    return torch.where(u < 2 * bound, u, 4 * bound - u) - bound
+
+
 def run_network(inputs, fn, netchunk, method, prior_recon=None, coord_noise_std=0.0, use_rho_coordinate=False):
     uvt_flat = torch.reshape(inputs, [-1, inputs.shape[-1]])
 
@@ -77,7 +86,8 @@ def run_network(inputs, fn, netchunk, method, prior_recon=None, coord_noise_std=
         uvt_flat = uvt_flat + noise
 
     if prior_recon is not None and use_rho_coordinate:
-        coords = (uvt_flat + fn.bound) / (2 * fn.bound)
+        origin, half = fn.prior_box  # voxel-centre box in world units
+        coords = (uvt_flat - origin) / (2 * half) + 0.5
         rho_values = get_attenuation_value(coords, prior_recon, method)
         out_flat = torch.cat([fn(uvt_flat[i:i + netchunk], rho_values[i:i + netchunk]) 
                              for i in range(0, uvt_flat.shape[0], netchunk)], 0)
