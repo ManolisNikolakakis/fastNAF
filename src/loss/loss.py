@@ -28,8 +28,11 @@ def calc_tv_loss(loss, x, k):
     loss["loss_tv"] = tv * k
     return loss
 
-def calc_prior_regularization_loss(loss, neural_samples, prior_samples, weight):
-    prior_reg_loss = torch.mean((neural_samples - prior_samples) ** 2)
+def calc_prior_regularization_loss(loss, neural_samples, prior_samples, weight, voxel_weight=None):
+    err = (neural_samples - prior_samples) ** 2
+    if voxel_weight is not None:  # opt-in change-aware prior: per-voxel trust in the prior (1 = full, 0 = none)
+        err = err * voxel_weight
+    prior_reg_loss = torch.mean(err)
     loss["loss"] += prior_reg_loss * weight
     loss["loss_prior_reg"] = prior_reg_loss * weight
     return loss

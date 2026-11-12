@@ -8,6 +8,8 @@ import matplotlib.pyplot as plt
 import imageio.v2 as iio
 import time
 
+UNIT_SCALE = False  # set by --unit_scale in main()
+
 
 def downsample_volume(geo, factor=2):
     """Create a downsampled geometry."""
@@ -57,7 +59,13 @@ def load_data(data_path, data_type):
         geo.sDetector = geo.nDetector * geo.dDetector
         geo.sVoxel = geo.nVoxel * geo.dVoxel
 
-        if data.get("normalize", False):
+        if UNIT_SCALE:
+            # GT-free: NAF data were simulated with the geometry in metres (dataGenerator/generateData.py),
+            # here it is in cm, so line integrals differ by exactly 100x.
+            projections = projections * 100.0
+            print("Applied unit scaling factor: 100 (m -> cm), no GT used")
+        elif data.get("normalize", False):
+            # NOTE: uses the GT volume to set a global scale (old behaviour, kept as default).
             gt_volume = data["image"]
             gt_projections = tigre.Ax(gt_volume, geo, angles)
             scaling_factor = gt_projections.max() / projections.max()
@@ -204,8 +212,15 @@ def main():
                        default='pickle', help='Input data type')
     parser.add_argument('--subset', type=float, default=100.0,
                        help='Percentage of radiographs to use, sampled evenly (0-100, default: 100)')
-    
+    parser.add_argument('--no_hu', action='store_true',
+                       help='Skip the percentile-HU conversion and [-1000, 3000] clip (default off = old behaviour)')
+
+    parser.add_argument('--unit_scale', action='store_true',
+                       help='Scale projections by the fixed m->cm factor 100 instead of the GT-based factor (default off = old behaviour)')
+
     args = parser.parse_args()
+    global UNIT_SCALE
+    UNIT_SCALE = args.unit_scale
 
     if not (0 < args.subset <= 100):
         parser.error("--subset must be between 0 (exclusive) and 100 (inclusive)")
@@ -232,6 +247,13 @@ def main():
         reconstruction = reconstruct(projections, geo, angles, args.method)
 
     print(f"Raw reconstruction - Min: {reconstruction.min():.6f}, Max: {reconstruction.max():.6f}, Mean: {reconstruction.mean():.6f}")
+
+    if args.no_hu:
+        # Keep the reconstruction in the data's own attenuation units (same units as the GT 'image');
+        # only negatives are clipped. Training min-max normalises the prior either way.
+        reconstruction = np.clip(reconstruction, 0, None)
+        save_results(reconstruction, args.output, projections)
+        return
 
     # Use percentile-based calibration instead of fixed mu_water
     mu_water = np.percentile(reconstruction, 85)  # or use reconstruction.mean()

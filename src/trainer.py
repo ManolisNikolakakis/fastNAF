@@ -43,6 +43,7 @@ class Trainer:
             cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
             cfg.get("render", {}).get("use_anatomy_sampling", False),
+            cfg.get("prior_minmax", True),
         )
         self.anatomy = train_dset.anatomy
 
@@ -63,6 +64,7 @@ class Trainer:
             cfg.get("prior_path"),
             cfg.get("rho_coordinate", False),
             cfg.get("render", {}).get("use_anatomy_sampling", False),
+            cfg.get("prior_minmax", True),
             ) if self.i_eval > 0 else None
 
         self.train_dloader = torch.utils.data.DataLoader(train_dset, batch_size=cfg["train"]["n_batch"])

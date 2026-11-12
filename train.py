@@ -51,7 +51,9 @@ if os.name == "nt":
 
 if cfg['wandb']==True:
     current_date = datetime.now().strftime("%m%d%Y")
+    os.makedirs(cfg['exp']['expdir'], exist_ok=True)  # local wandb files next to the runs, not in the repo
     wandb.init(
+        dir=cfg['exp']['expdir'],
         project=f"fastNAF_{current_date}",
         name=cfg['exp']['expname'] + ("_resume" if cfg["train"]["resume"] else ""),
         config=cfg
@@ -67,6 +69,12 @@ class BasicTrainer(Trainer):
         """
         super().__init__(cfg, device)
         self.sp_diag = float(np.linalg.norm(self.eval_dset.geo.sVoxel))  # volume diagonal (world units)
+        # Opt-in change-aware prior (2026-11-12, E2): .npy volume on the prior's grid/orientation, values in [0, 1],
+        # multiplies the voxel-wise prior MSE. Absent -> unchanged behaviour.
+        self.prior_wmap = None
+        if cfg.get("prior_voxel_weight"):
+            self.prior_wmap = torch.tensor(np.load(cfg["prior_voxel_weight"]), dtype=torch.float32, device=device).flatten()
+            print(f"[prior] voxel weight map {cfg['prior_voxel_weight']}, mean {self.prior_wmap.mean().item():.3f}")
         print(f"[Start] exp: {cfg['exp']['expname']}, net: Basic network")
 
     def compute_loss(self, data, global_step, idx_epoch):
@@ -127,7 +135,8 @@ class BasicTrainer(Trainer):
                 neural_samples = run_network(sampled_voxels, net, self.netchunk,
                                             self.conf["render"]["method"], prior_recon,
                                             use_rho_coordinate=self.conf.get("rho_coordinate", False))
-                calc_prior_regularization_loss(loss, neural_samples.squeeze(), sampled_prior, prior_weight)
+                calc_prior_regularization_loss(loss, neural_samples.squeeze(), sampled_prior, prior_weight,
+                                               self.prior_wmap[indices] if self.prior_wmap is not None else None)
         else:
             calc_mse_loss(loss, projs, projs_pred)
 

@@ -58,7 +58,7 @@ class TIGREDataset(Dataset):
     TIGRE dataset.
     """
 
-    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False):
+    def __init__(self, path, n_rays=1024, type="train", device="cuda", prior_path=None, use_rho_coordinate=False, use_anatomy_sampling=False, prior_minmax=True):
         super().__init__()
         with open(path, "rb") as handle:
             data = pickle.load(handle)
@@ -138,7 +138,10 @@ class TIGREDataset(Dataset):
                 #from scipy.ndimage import gaussian_filter
                 #prior_data = gaussian_filter(prior_data, sigma=1.0)  # Try 1.0, 1.5, 2.0
 
-                prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
+                if prior_minmax:
+                    prior_normalized = (prior_data - prior_data.min()) / (prior_data.max() - prior_data.min())
+                else:  # prior already in the data's attenuation units (ct_reconstruct.py --unit_scale --no_hu)
+                    prior_normalized = np.clip(prior_data, 0.0, 1.0)
                 self.prior_recon = torch.tensor(prior_normalized, dtype=torch.float32, device=device)
             if use_anatomy_sampling and type == "train":
                 # Sampling field F (density + edges) and dilated body mask M from the blurred prior
