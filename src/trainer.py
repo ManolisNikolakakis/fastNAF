@@ -141,15 +141,21 @@ class Trainer:
         assert prior is not None, "prior_warmstart_iters needs prior_path"
         voxels, target = self.eval_dset.voxels.reshape(-1, 3), prior.flatten()
         use_rho = self.conf.get("rho_coordinate", False)
+        # optional (2026-11-16): weight the pre-fit MSE by the change-aware voxel weight (prior_voxel_weight); default off
+        wmap = getattr(self, "prior_wmap", None) if self.conf.get("prior_warmstart_weighted", False) else None
+        assert wmap is not None or not self.conf.get("prior_warmstart_weighted", False), "needs prior_voxel_weight"
         for net in (self.net, self.net_fine):
             if net is None:
                 continue
-            opt = torch.optim.Adam(net.parameters(), lr=self.conf["train"]["lrate"], betas=(0.9, 0.999))
+            # optional NeRP settings (2026-11-16); defaults = previous behaviour (train lrate, no weight decay)
+            opt = torch.optim.Adam(net.parameters(), lr=self.conf.get("prior_warmstart_lrate", self.conf["train"]["lrate"]),
+                                   betas=(0.9, 0.999), weight_decay=self.conf.get("prior_warmstart_weight_decay", 0.0))
             for _ in trange(n_iters, desc="warm-start"):
                 idx = torch.randint(0, voxels.shape[0], (n_samples,), device=voxels.device)
                 pred = run_network(voxels[idx], net, self.netchunk, self.conf["render"]["method"],
                                    prior, use_rho_coordinate=use_rho).squeeze(-1)
-                loss = torch.mean((pred - target[idx]) ** 2)
+                err = (pred - target[idx]) ** 2
+                loss = torch.mean(err * wmap[idx]) if wmap is not None else torch.mean(err)
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
@@ -180,7 +186,7 @@ class Trainer:
         if self.epoch_start > 0:
             pbar.update(self.epoch_start*iter_per_epoch)
         elif self.conf.get("prior_warmstart_iters", 0) > 0:
-            self.warmstart(self.conf["prior_warmstart_iters"])
+            self.warmstart(self.conf["prior_warmstart_iters"], self.conf.get("prior_warmstart_samples", 8192))
 
         for idx_epoch in range(self.epoch_start, self.epochs+1):
             self.update_level_mask(idx_epoch)

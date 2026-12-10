@@ -251,8 +251,13 @@ class BasicTrainer(Trainer):
         # Save
         eval_save_dir = osp.join(self.evaldir, f"epoch_{idx_epoch:05d}")
         os.makedirs(eval_save_dir, exist_ok=True)
-        np.save(osp.join(eval_save_dir, "image_pred.npy"), image_pred.cpu().detach().numpy())
-        np.save(osp.join(eval_save_dir, "image_gt.npy"), image.cpu().detach().numpy())
+        # Opt-in disk saver (2026-11-17): `save_eval_volume: final` writes image_pred.npy only at the last epoch and no GT
+        # copy (stats.txt + PNGs still at every eval). Absent -> unchanged: both volumes at every eval.
+        final_only = self.conf.get("save_eval_volume") == "final"
+        if not final_only or idx_epoch == self.epochs:
+            np.save(osp.join(eval_save_dir, "image_pred.npy"), image_pred.cpu().detach().numpy())
+        if not final_only:
+            np.save(osp.join(eval_save_dir, "image_gt.npy"), image.cpu().detach().numpy())
         iio.imwrite(osp.join(eval_save_dir, "slice_show_row1_gt_row2_pred.png"), (cast_to_image(show_density)*255).astype(np.uint8).squeeze(-1))
         iio.imwrite(osp.join(eval_save_dir, "proj_show_left_gt_right_pred.png"), (cast_to_image(show_proj)*255).astype(np.uint8).squeeze(-1))
         with open(osp.join(eval_save_dir, "stats.txt"), "w") as f:

@@ -3,9 +3,17 @@ import torch.nn as nn
 
 
 class DensityNetwork(nn.Module):
-    def __init__(self, encoder, bound=0.2, num_layers=8, hidden_dim=256, skips=[4], out_dim=1, last_activation="sigmoid", rho_plain=False):
+    def __init__(self, encoder, bound=0.2, num_layers=8, hidden_dim=256, skips=[4], out_dim=1, last_activation="sigmoid", rho_plain=False,
+                 box_coords=False, box_mask=False, residual=False):
         super().__init__()
         self.rho_plain = rho_plain  # rho-NAF variant: plain concat of hash features and linear(rho), no LayerNorm/x50 scale
+        # opt-in (2026-11-19), all default off = previous behaviour:
+        #   box_coords: encoder gets coordinates in [0, 1] over the voxel box (prior_box), NeRP's convention (needed for gaussff)
+        #   box_mask:   density 0 outside the voxel box (+ half a voxel), as in SirenNetwork
+        #   residual:   E1, mu = prior(x) + delta(x); prior looked up via rho (config rho_coordinate True) but NOT fed to
+        #               the MLP; last layer zero-initialised so delta = 0 (mu = prior) at the start
+        self.box_coords, self.box_mask, self.residual = box_coords, box_mask, residual
+        self.n_voxel = 128
         self.num_layers = num_layers
         self.hidden_dim = hidden_dim
         self.skips = skips
@@ -29,11 +37,26 @@ class DensityNetwork(nn.Module):
             self.activations.append(nn.Sigmoid())
         elif last_activation == "relu":
             self.activations.append(nn.LeakyReLU())
+        elif last_activation == "none":  # opt-in (2026-11-19), linear output (residual delta)
+            self.activations.append(nn.Identity())
         else:
             raise NotImplementedError("Unknown last activation")
+        if residual:
+            with torch.no_grad():
+                self.layers[-1].weight.zero_()
+                self.layers[-1].bias.zero_()
 
     def forward(self, x, rho=None):
-        x = self.encoder(x, self.bound)
+        inside, prior_val = None, None
+        if self.box_coords or self.box_mask:
+            origin, half = self.prior_box
+            c = (x - origin) / (2 * half) + 0.5
+            tol = 0.5 / (self.n_voxel - 1)
+            inside = ((c >= -tol) & (c <= 1 + tol)).all(dim=-1, keepdim=True)
+        if self.residual:
+            assert rho is not None, "residual needs rho_coordinate: True (prior lookup)"
+            prior_val, rho = rho.reshape(-1, 1), None
+        x = self.encoder(c) if self.box_coords else self.encoder(x, self.bound)
         if getattr(self, "level_mask", None) is not None:  # coarse-to-fine hash-level masking (set by Trainer)
             x = x * self.level_mask
         if rho is not None:
@@ -60,6 +83,10 @@ class DensityNetwork(nn.Module):
 
             x = linear(x)
             x = activation(x)
-        
+
+        if prior_val is not None:
+            x = x + prior_val
+        if self.box_mask:
+            x = x * inside
         return x
     

@@ -25,6 +25,8 @@ HU_MIN, HU_MAX = -1000.0, 1000.0
 
 
 def read_series(d):
+    if d.endswith((".nii", ".nii.gz")):  # opt-in (2026-11-18, NLST): a single NIfTI volume in HU; DICOM dirs unchanged
+        return sitk.Cast(sitk.ReadImage(d), sitk.sitkFloat32)
     sub = [r for r, _, f in os.walk(d) if any(x.endswith(".dcm") for x in f)][0]
     r = sitk.ImageSeriesReader()
     r.SetFileNames(r.GetGDCMSeriesFileNames(sub))

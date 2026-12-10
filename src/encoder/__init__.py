@@ -1,5 +1,6 @@
 from .hashencoder import HashEncoder
 from .freqencoder import FreqEncoder
+from .gaussff import GaussFFEncoder
 
 
 def get_encoder(encoding, input_dim=3, 
@@ -18,6 +19,10 @@ def get_encoder(encoding, input_dim=3,
         encoder = HashEncoder(input_dim=input_dim, num_levels=num_levels, level_dim=level_dim, 
             base_resolution=base_resolution, 
             log2_hashmap_size=log2_hashmap_size)
+
+    elif encoding == "gaussff":  # NeRP Gaussian Fourier features (2026-11-16, opt-in)
+        encoder = GaussFFEncoder(input_dim=input_dim, embedding_size=kwargs.get("embedding_size", 256),
+                                 scale=kwargs.get("scale", 4.0))
 
     else:
         raise NotImplementedError()

@@ -9,6 +9,7 @@ import imageio.v2 as iio
 import time
 
 UNIT_SCALE = False  # set by --unit_scale in main()
+PICCS_PRIOR, PICCS_RATIO = None, None  # set by --prior / --prior_ratio (method piccs only)
 
 
 def downsample_volume(geo, factor=2):
@@ -139,7 +140,16 @@ def reconstruct(projections, geo, angles, method):
     elif method == "asd_pocs":
         result = algs.asd_pocs(projections, geo, angles, niter=30, alpha=0.001, 
                             epsilon=1e-4, ng=20, delta=-0.005, blocksize=20)
-    
+
+    elif method == "piccs":
+        # 2026-11-16 (opt-in): PICCS (Chen et al. 2008), TIGRE piccs (blocksize 1; os_piccs with blocksize 20
+        # under-converged on P114 10 v: ratio 0 -> 19.6 dB vs piccs 24.9). niter/alpha/tviter as asd_pocs above;
+        # deterministic. prior_ratio = weight of TV(x - prior) vs TV(x). Prior in NAF layout -> inverse of save_results().
+        prior = np.flip(np.flip(PICCS_PRIOR, axis=0), axis=2)
+        prior = np.ascontiguousarray(np.rot90(prior, k=-1, axes=(0, 2))).astype(np.float32)
+        result = algs.piccs(projections, geo, angles, niter=30, alpha=0.001, tviter=20,
+                            prior=prior, prior_ratio=PICCS_RATIO)
+
     else:
         raise ValueError(f"Unknown method: {method}")
     
@@ -206,7 +216,7 @@ def main():
     parser = argparse.ArgumentParser(description='TIGRE CT Reconstruction')
     parser.add_argument('--input', required=True, help='Input data path')
     parser.add_argument('--output', required=True, help='Output pickle file path')
-    parser.add_argument('--method', required=True, choices=['fdk', 'sart', 'cgls', 'asd_pocs'],
+    parser.add_argument('--method', required=True, choices=['fdk', 'sart', 'cgls', 'asd_pocs', 'piccs'],
                        help='Reconstruction method')
     parser.add_argument('--type', choices=['pickle', 'radiographs', 'sinogram'], 
                        default='pickle', help='Input data type')
@@ -218,9 +228,15 @@ def main():
     parser.add_argument('--unit_scale', action='store_true',
                        help='Scale projections by the fixed m->cm factor 100 instead of the GT-based factor (default off = old behaviour)')
 
+    parser.add_argument('--prior', help='piccs only: prior .pkl (NAF layout, prior_recon), e.g. registered old scan')
+    parser.add_argument('--prior_ratio', type=float, default=0.5, help='piccs only: weight of TV(x - prior)')
+
     args = parser.parse_args()
-    global UNIT_SCALE
+    global UNIT_SCALE, PICCS_PRIOR, PICCS_RATIO
     UNIT_SCALE = args.unit_scale
+    if args.method == 'piccs':
+        PICCS_PRIOR = np.clip(pickle.load(open(args.prior, 'rb'))['prior_recon'].astype(np.float32), 0, 1)
+        PICCS_RATIO = args.prior_ratio
 
     if not (0 < args.subset <= 100):
         parser.error("--subset must be between 0 (exclusive) and 100 (inclusive)")
