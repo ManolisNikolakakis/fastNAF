@@ -32,3 +32,22 @@ wandb/
 
 # Archives
 *.zip
+
+# Local-only artifacts (weight maps, priors, notes, papers)
+*.npy
+src/utils/4dlungpriors/
+claude_advice*.txt
+*.pdf
+
+# figures/images for manuscript and slides (local only)
+results/
+
+# Manuscript (Overleaf clone), private notes, local run folders
+6aff53defbf03b9d8effb57b/
+coauthor_update_slides.txt
+paper_todo_boxmask.txt
+logs_run/
+.claude/
+reports/*.md
+reports/*.tex
+reports/*.txt
