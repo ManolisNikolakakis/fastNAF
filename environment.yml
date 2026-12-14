@@ -1,0 +1,23 @@
+# Training and evaluation (train.py, reports/). Versions = env used for the paper.
+name: naf
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - ninja
+  - setuptools=69.5.1
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu121
+      - torch==2.5.1+cu121
+      - numpy==2.3.5
+      - scipy==1.17.0
+      - matplotlib==3.10.8
+      - scikit-image==0.26.0
+      - opencv-python==4.13.0.92
+      - imageio==2.37.2
+      - pillow==12.0.0
+      - pyyaml==6.0.3
+      - tqdm==4.67.3
+      - tensorboard==2.20.0
+      - wandb==0.24.2  # optional, only with `wandb: True` in a config

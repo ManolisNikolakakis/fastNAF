@@ -1,0 +1,40 @@
+exp:
+  expname: lung4d_P107_S304_nerp_v10
+  expdir: ./logs/
+  datadir: ./data/4dlung_P107_S304_50.pickle
+  projection_percentage: 20
+network:
+  net_type: siren
+  num_layers: 8
+  hidden_dim: 256
+  out_dim: 1
+  bound: 0.3
+encoder:
+  encoding: gaussff
+  input_dim: 3
+  embedding_size: 256
+  scale: 4.0
+render:
+  n_samples: 192
+  perturb: true
+  netchunk: 409600
+train:
+  epoch: 500
+  n_batch: 1
+  n_rays: 1024
+  lrate: 1.0e-05
+  lrate_gamma: 1.0
+  lrate_step: 1500
+  resume: false
+log:
+  i_eval: 50
+  i_save: 100
+wandb: false
+save_eval_volume: final
+prior_path: ./src/utils/4dlungpriors/P107_S304_prevS302_rigid_asdunitreg_v10.pkl
+prior_loss: false
+rho_coordinate: false
+prior_warmstart_iters: 2000
+prior_warmstart_lrate: 0.0001
+prior_warmstart_weight_decay: 0.0001
+prior_warmstart_samples: 65536

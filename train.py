@@ -8,7 +8,6 @@ from datetime import datetime
 import numpy as np
 import torch
 import imageio.v2 as iio
-import wandb
 
 from src.config.configloading import load_config
 from src.render import render, run_network
@@ -38,6 +37,7 @@ if os.name == "nt":  # keep Windows from sleeping during training (cleared on ex
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)
 
 if cfg["wandb"]:
+    import wandb
     os.makedirs(cfg["exp"]["expdir"], exist_ok=True)
     wandb.init(dir=cfg["exp"]["expdir"], project=f"fastNAF_{datetime.now().strftime('%m%d%Y')}",
                name=cfg["exp"]["expname"] + ("_resume" if cfg["train"]["resume"] else ""), config=cfg)

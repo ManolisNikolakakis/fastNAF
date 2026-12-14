@@ -1,0 +1,20 @@
+# Data simulation, classical priors and registration (dataGenerator/, src/utils/ct_reconstruct.py).
+# TIGRE itself is built from source by setup.sh.
+name: tigre
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - numpy=1.26.4
+  - setuptools<70
+  - cython
+  - pip:
+      - scipy==1.17.1
+      - matplotlib==3.11.2
+      - h5py==3.16.0
+      - tqdm==4.70.1
+      - simpleitk==2.5.7
+      - imageio==2.38.1
+      - opencv-python-headless==4.10.0.84
+      - pyyaml==6.0.3
