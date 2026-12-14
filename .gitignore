@@ -13,6 +13,8 @@ CLAUDE.md
 # Config files
 *.yaml
 *.yml
+!environment*.yml
+!config/lung4d/*.yaml
 
 # Python cache files
 __pycache__/
